@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import exome_notifications
+import exome_teams
 import reports_client
 from exome_roles import (can_edit, can_upload, forbidden, require_tracker_access,
                          role_for, username_for)
@@ -60,6 +61,45 @@ class BulkApplyIn(BaseModel):
 
 class NotificationsReadIn(BaseModel):
     ids: list[str] | None = None
+
+
+class MonthIn(BaseModel):
+    year: int
+    month: str
+
+
+class TeamIn(BaseModel):
+    leader: str
+    team: str = ""
+    color: str = "#94a3b8"
+    target: int = 40
+    startsFrom: MonthIn | None = None
+    retiredAfter: MonthIn | None = None
+
+
+@router.get("/teams")
+def get_teams():
+    return {"teams": exome_teams.load()}
+
+
+@router.put("/teams")
+def put_teams(teams: list[TeamIn], request: Request):
+    if role_for(request) != "admin":
+        return forbidden("Only admins can manage teams")
+    cleaned = []
+    seen = set()
+    for t in teams:
+        leader = t.leader.strip()
+        if not leader:
+            return JSONResponse({"error": "Every team needs a leader name"}, status_code=422)
+        if leader.lower() in seen:
+            return JSONResponse({"error": f"{leader} is listed twice"}, status_code=422)
+        seen.add(leader.lower())
+        item = t.model_dump(exclude_none=True)
+        item["leader"], item["team"] = leader, t.team.strip()
+        cleaned.append(item)
+    exome_teams.save(cleaned)
+    return {"teams": cleaned}
 
 
 @router.get("/notifications")

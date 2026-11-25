@@ -509,6 +509,14 @@
       max-width:100vw;max-height:100vh;width:100vw;height:100vh;
       margin:0;border-radius:0;
     }
+    #qmodal-body .team-edit-table{border-collapse:collapse;width:100%;table-layout:auto}
+    .team-edit-table input[type=text],.team-edit-table input[type=month]{width:100%;min-width:120px;box-sizing:border-box}
+    .team-edit-table td:last-child,.team-edit-table th:last-child{width:1%;white-space:nowrap}
+    .team-edit-table td:nth-child(3),.team-edit-table td:nth-child(4){width:1%}
+    .team-edit-table th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);padding:8px;border-bottom:1px solid var(--bdr)}
+    .team-edit-table td{padding:8px;border-bottom:1px solid var(--bdr)}
+    .team-edit-table input[type=text],.team-edit-table input[type=number],.team-edit-table input[type=month]{height:34px;padding:0 10px;border-radius:var(--rs);border:1.5px solid var(--bdr);background:var(--ib);color:var(--text);font-family:inherit;font-size:12.5px}
+    .team-edit-table input[type=color]{height:34px;border:1.5px solid var(--bdr);border-radius:var(--rs);background:var(--ib);cursor:pointer}
     #qmodal-body{display:flex;flex-direction:column;overflow:hidden;flex:1;min-height:0;padding:0}
     #qmodal.qmodal-compact{width:100%;max-width:420px;height:auto;max-height:85vh}
     #qmodal.qmodal-compact #qmodal-max{display:none}
@@ -4275,7 +4283,9 @@ const REPORT_FORM_FIELDS = [
 ];
 // run_number is parsed from the run label for sorting; a run with no number sorts last.
 const DEFAULT_RUN_NUMBER = 9999;
-const REVIEWERS = ['Naveen', 'Vignesh', 'Diwakar', 'Gayathri', 'Dr. Sudha', 'Vamshi', 'Nikhil', 'Vikram', 'Priya', 'Raghavi', 'Shruti'];
+// Reviewers who are not team leaders; team leaders are added from the team roster.
+const EXTRA_REVIEWERS = ['Vikram'];
+let REVIEWERS = [];
 const CLINICAL_REVIEWERS = ['Dr.Sarath', 'Dr.Robert'];
 const CNV_STATUSES = ['No CNV', 'CNV - Suspected', 'CNV - Reported'];
 const SAMPLE_TYPES = ['AF', 'Single', 'Couple', 'Trio'];
@@ -4884,23 +4894,60 @@ function normalizeTestName(name) {
   return t;
 }
 
-const TEAM_MAP = {
-  'Naveen':    'Team 1',
-  'Vignesh':   'Team 2',
-  'Diwakar':   'Team 3',
-  'Gayathri':  'Team 4',
-  'Vamshi':    'Team 5',
-  'Nikhil':    'Team 6',
-  'Priya':     'Team 7',
-  'Raghavi':   'Team 8',
-  'Shruti':    'Team 9'
-};
+// Built-in roster, used until an admin saves one from "Manage Teams".
+// team: "" means a reviewer tracked in analytics but not leading a team.
+const DEFAULT_TEAMS = [
+  { leader: 'Naveen',    team: 'Team 1', color: '#ef4444', target: 40 },
+  { leader: 'Vignesh',   team: 'Team 2', color: '#10b981', target: 40 },
+  { leader: 'Dr. Sudha', team: '',       color: '#4f46e5', target: 40, retiredAfter: { year: 2026, month: 'Sep' } },
+  { leader: 'Diwakar',   team: 'Team 3', color: '#06b6d4', target: 40 },
+  { leader: 'Gayathri',  team: 'Team 4', color: '#ec4899', target: 35 },
+  { leader: 'Vamshi',    team: 'Team 5', color: '#f97316', target: 40 },
+  { leader: 'Nikhil',    team: 'Team 6', color: '#8b5cf6', target: 40 },
+  { leader: 'Priya',     team: 'Team 7', color: '#800000', target: 40 },
+  { leader: 'Raghavi',   team: 'Team 8', color: '#eab308', target: 40 },
+  { leader: 'Shruti',    team: 'Team 9', color: '#14b8a6', target: 40, startsFrom: { year: 2026, month: 'Oct' } },
+];
 
-const TEAM_LEADER_MAP = Object.fromEntries(
-  Object.entries(TEAM_MAP).map(([leader, team]) => [team, leader])
-);
-
+const TEAM_TARGET_DEFAULT = 40;
 const UNASSIGNED_TEAM = 'Unassigned';
+
+let TEAM_ROSTER = [];
+let TEAM_MAP = {};
+let TEAM_LEADER_MAP = {};
+let TEAM_TARGETS = {};
+let TEAM_MEMBERS = [];
+
+// The lowercase token matched against pri_rev text ("Dr. Sudha" -> "sudha").
+function memberKey(label) {
+  return String(label).toLowerCase().replace(/^dr\.?\s*/, '').trim().split(/\s+/)[0] || '';
+}
+
+function applyTeamRoster(list) {
+  TEAM_ROSTER = (Array.isArray(list) && list.length ? list : DEFAULT_TEAMS).map(t => ({ ...t }));
+  const led = TEAM_ROSTER.filter(t => t.team);
+  TEAM_MAP = Object.fromEntries(led.map(t => [t.leader, t.team]));
+  TEAM_LEADER_MAP = Object.fromEntries(led.map(t => [t.team, t.leader]));
+  TEAM_TARGETS = Object.fromEntries(led.map(t => [t.team, Number.isFinite(+t.target) ? +t.target : TEAM_TARGET_DEFAULT]));
+  TEAM_MEMBERS = TEAM_ROSTER.map(t => ({
+    key: memberKey(t.leader), label: t.leader, color: t.color || '#94a3b8',
+    ...(t.startsFrom ? { startsFrom: t.startsFrom } : {}),
+    ...(t.retiredAfter ? { retiredAfter: t.retiredAfter } : {}),
+  }));
+  REVIEWERS = [...new Set([...TEAM_ROSTER.map(t => t.leader), ...EXTRA_REVIEWERS])];
+}
+applyTeamRoster(DEFAULT_TEAMS);
+
+async function fetchTeams() {
+  try {
+    const resp = await fetch('api/teams', { credentials: 'same-origin' });
+    if (!resp.ok) throw await apiError(resp);
+    const body = await resp.json();
+    applyTeamRoster(body && body.teams);
+  } catch (e) {
+    console.warn('[tracker] Could not load team roster, using defaults:', e.message);
+  }
+}
 
 function teamFor(empLabel) {
   return TEAM_MAP[empLabel] || UNASSIGNED_TEAM;
@@ -4909,15 +4956,6 @@ function teamFor(empLabel) {
 function teamOrder(teamName) {
   return parseInt((String(teamName).match(/\d+/) || ['99'])[0], 10);
 }
-
-const TEAM_TARGET_DEFAULT = 40;
-const TEAM_TARGET_BY_LEADER = {
-  'Gayathri':  35,
-};
-const TEAM_TARGETS = Object.fromEntries(
-  Object.entries(TEAM_MAP).map(([leader, team]) =>
-    [team, TEAM_TARGET_BY_LEADER[leader] ?? TEAM_TARGET_DEFAULT])
-);
 
 function teamTint(hex, alpha) {
   const c = hex.replace('#', '');
@@ -4967,7 +5005,7 @@ function filterTeamWorkload() {
 
 function renderTeamWorkload(containerId, data) {
   const el = document.getElementById(containerId);
-  if (!data.length) {
+  if (!data.length && !Object.keys(TEAM_MAP).length) {
     el.innerHTML=`<div class="empty" style="padding:30px 0;grid-column:1/-1"><div class="ei">${IC.party}</div><p>No reports in progress</p></div>`;
     return;
   }
@@ -4984,6 +5022,10 @@ function renderTeamWorkload(containerId, data) {
     if (!byEmpFull[emp]) byEmpFull[emp] = [];
     byEmpFull[emp].push(r);
   });
+  // A freshly created team has nothing in review yet but should still get a card.
+  if (!document.getElementById('team-workload-type-filter')?.value) {
+    Object.keys(TEAM_MAP).forEach(leader => { if (!byEmp[leader]) byEmp[leader] = []; });
+  }
   const entries = Object.entries(byEmp).sort((a,b) => teamOrder(teamFor(a[0])) - teamOrder(teamFor(b[0])));
 
   el.innerHTML = entries.map(([emp, reports])=>{
@@ -5033,12 +5075,120 @@ function openTeamWorkloadModal() {
         <option value="">All Sample Types</option>
         ${SAMPLE_TYPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
       </select>
+      ${isAdminUser() ? `<button class="btn btn-ink btn-sm" style="margin-left:auto;height:36px" onclick="openTeamEditor()">Manage Teams</button>` : ''}
     </div>
     <div class="emp-grid" id="q-active" style="padding:24px;flex:1;min-height:0;overflow-y:auto"></div>`;
   document.getElementById('qmodal-backdrop').classList.add('open');
   document.body.style.overflow = 'hidden';
   setQModalMaximized(true);
   renderTeamWorkload('q-active', _teamWorkloadFull);
+}
+
+// ── Manage Teams (admin) ────────────────────────────────────────────────
+const TEAM_COLOR_CHOICES = ['#ef4444','#10b981','#06b6d4','#ec4899','#f97316','#8b5cf6','#800000','#eab308','#14b8a6','#2563eb','#65a30d','#db2777','#0891b2','#7c3aed'];
+let _teamDraft = [];
+
+function monthToInput(m) {
+  if (!m || !m.year || !m.month) return '';
+  const idx = MONTH_LABELS.indexOf(m.month);
+  return idx < 0 ? '' : `${m.year}-${String(idx + 1).padStart(2, '0')}`;
+}
+function inputToMonth(v) {
+  const m = /^(\d{4})-(\d{2})$/.exec(v || '');
+  return m ? { year: +m[1], month: MONTH_LABELS[+m[2] - 1] } : null;
+}
+
+function openTeamEditor() {
+  if (!isAdminUser()) return;
+  _teamDraft = TEAM_ROSTER.map(t => ({ ...t }));
+  document.getElementById('qmodal-title').textContent = 'Manage Teams';
+  document.getElementById('qmodal-count').textContent = '';
+  document.getElementById('qmodal-body').innerHTML = `
+    <div style="padding:16px 24px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <button class="rel-filter-toggle back-btn" onclick="openTeamWorkloadModal()" style="height:36px;font-size:11px;padding:0 10px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        Back
+      </button>
+      <span style="font-size:12px;color:var(--muted)">Leave <b>Team</b> blank for a reviewer tracked in analytics who doesn't lead a team.</span>
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <button class="btn btn-out btn-sm" onclick="addTeamDraftRow()">+ Add Team</button>
+        <button class="btn btn-pri btn-sm" id="team-save-btn" onclick="saveTeamDraft()">Save</button>
+      </div>
+    </div>
+    <div style="padding:16px 24px 24px;flex:1;min-height:0;overflow:auto">
+      <table class="team-edit-table">
+        <thead><tr><th>Team</th><th>Leader</th><th>Color</th><th>Monthly target</th><th>Starts from</th><th>Retired after</th><th></th></tr></thead>
+        <tbody id="team-edit-body"></tbody>
+      </table>
+    </div>`;
+  renderTeamDraft();
+}
+
+function renderTeamDraft() {
+  const body = document.getElementById('team-edit-body');
+  if (!body) return;
+  body.innerHTML = _teamDraft.map((t, i) => `
+    <tr>
+      <td><input type="text" value="${esc(t.team || '')}" placeholder="e.g. Team 10" oninput="_teamDraft[${i}].team=this.value"></td>
+      <td><input type="text" value="${esc(t.leader || '')}" placeholder="Leader name" oninput="_teamDraft[${i}].leader=this.value"></td>
+      <td><input type="color" value="${esc(t.color || '#94a3b8')}" oninput="_teamDraft[${i}].color=this.value" style="width:44px;padding:2px"></td>
+      <td><input type="number" min="0" value="${esc(t.target ?? TEAM_TARGET_DEFAULT)}" oninput="_teamDraft[${i}].target=+this.value" style="width:80px"></td>
+      <td><input type="month" value="${monthToInput(t.startsFrom)}" onchange="_teamDraft[${i}].startsFrom=inputToMonth(this.value)"></td>
+      <td><input type="month" value="${monthToInput(t.retiredAfter)}" onchange="_teamDraft[${i}].retiredAfter=inputToMonth(this.value)"></td>
+      <td><button class="btn btn-quiet btn-sm" onclick="removeTeamDraftRow(${i})">Remove</button></td>
+    </tr>`).join('');
+}
+
+function addTeamDraftRow() {
+  const nums = _teamDraft.map(t => t.team ? teamOrder(t.team) : 0).filter(n => n < 99);
+  const nextNum = Math.max(0, ...nums) + 1;
+  const used = new Set(_teamDraft.map(t => (t.color || '').toLowerCase()));
+  const color = TEAM_COLOR_CHOICES.find(c => !used.has(c)) || '#94a3b8';
+  const now = new Date();
+  _teamDraft.push({ leader: '', team: `Team ${nextNum}`, color, target: TEAM_TARGET_DEFAULT,
+                    startsFrom: { year: now.getFullYear(), month: MONTH_LABELS[now.getMonth()] } });
+  renderTeamDraft();
+  const inputs = document.querySelectorAll('#team-edit-body tr:last-child input[type=text]');
+  if (inputs[1]) inputs[1].focus();
+}
+
+function removeTeamDraftRow(i) {
+  const t = _teamDraft[i];
+  if (t && t.leader && !confirm(`Remove ${t.team || 'reviewer'} (${t.leader})? Their samples will show as Unassigned on Team Workload. To keep their history in analytics, set "Retired after" instead.`)) return;
+  _teamDraft.splice(i, 1);
+  renderTeamDraft();
+}
+
+async function saveTeamDraft() {
+  const payload = _teamDraft.map(t => {
+    const item = { leader: String(t.leader || '').trim(), team: String(t.team || '').trim(),
+                   color: t.color || '#94a3b8', target: Number.isFinite(+t.target) ? +t.target : TEAM_TARGET_DEFAULT };
+    if (t.startsFrom) item.startsFrom = t.startsFrom;
+    if (t.retiredAfter) item.retiredAfter = t.retiredAfter;
+    return item;
+  });
+  if (payload.some(t => !t.leader)) { toast('Every row needs a leader name', 'err'); return; }
+  const names = payload.map(t => t.leader.toLowerCase());
+  if (new Set(names).size !== names.length) { toast('A leader is listed twice', 'err'); return; }
+  const btn = document.getElementById('team-save-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch('api/teams', {
+      method: 'PUT', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw await apiError(resp);
+    const body = await resp.json();
+    applyTeamRoster(body.teams);
+    populateTatReviewerFilters();
+    refreshAll();
+    toast('Teams saved');
+    openTeamWorkloadModal();
+  } catch (e) {
+    toast('Failed to save teams: ' + e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 const MODAL_COLS = {
@@ -6123,18 +6273,6 @@ let anChart0 = null;
 let anChart1 = null;
 let anChart2 = null;
 
-const TEAM_MEMBERS = [
-  { key: 'naveen',   label: 'Naveen',    color: '#ef4444' },
-  { key: 'vignesh',  label: 'Vignesh',   color: '#10b981' },
-  { key: 'sudha',    label: 'Dr. Sudha', color: '#4f46e5', retiredAfter: { year: 2026, month: 'Sep' } },
-  { key: 'diwakar',  label: 'Diwakar',   color: '#06b6d4' },
-  { key: 'gayathri', label: 'Gayathri',  color: '#ec4899' },
-  { key: 'vamshi',   label: 'Vamshi',    color: '#f97316' },
-  { key: 'nikhil',   label: 'Nikhil',    color: '#8b5cf6' },
-  { key: 'priya',    label: 'Priya',     color: '#800000' },
-  { key: 'raghavi',  label: 'Raghavi',   color: '#eab308' },
-  { key: 'shruti',   label: 'Shruti',    color: '#14b8a6', startsFrom: { year: 2026, month: 'Oct' } },
-];
 const MONTH_LABELS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 // A specific month/year view hides a member's ring outside their active months;
@@ -7023,6 +7161,7 @@ document.addEventListener('click', e => {
 
 (async function boot() {
   readCurrentUser();
+  await fetchTeams();
   populateTatReviewerFilters();
 
   const saved = loadFromStorage();

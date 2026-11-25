@@ -170,6 +170,12 @@ so old pre-role stored values keep working). Admins manage per-user roles at
   previously hosted via GitHub Pages; that hosting has been disabled in
   favor of this server deployment, against the same Google Sheet/Apps
   Script backend, so no data migration was needed.
+- **Germline Exome Tracker teams**: the team roster (Team Workload cards,
+  reviewer dropdowns, analytics rings and targets) is edited by admins via
+  Team Workload → **Manage Teams**, and saved to `backend/exome_teams.json`
+  (override with `EXOME_TEAMS_PATH`; mount it on a volume under Docker so it
+  survives redeploys). Until a roster is saved, the built-in `DEFAULT_TEAMS`
+  in `frontend/exome-tracker/index.html` is used.
 - **CMC Sample Tracking**: ported from the standalone
   `cmc_sampletracker_database` repo (Node/Express + Google Sheets API +
   SMTP + a daily TAT-alert cron job) into `backend/cmc_sample_tracking.py`

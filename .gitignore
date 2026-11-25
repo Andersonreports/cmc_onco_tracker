@@ -32,3 +32,4 @@ backend/it-*.md
 *.vcf
 *.vcf.gz
 backend/exome_notifications.json
+backend/exome_teams.json
