@@ -3613,6 +3613,20 @@ function coupleTag(v) {
   return String(v || '').trim();
 }
 
+// A couple holds 2 samples; a trio holds 3 (the pair plus a fetal/POC sample).
+// Anything beyond that means the tag was reused by mistake — the bug that fills
+// one couple with a dozen unrelated patients.
+function coupleCapacity(tag) {
+  return /trio/i.test(coupleTag(tag)) ? 3 : 2;
+}
+
+// Couple/Trio numbers are only unique within a run — "Couple 7" in Run 138A is a
+// different couple from "Couple 7" in Run 136A. Membership is matched on tag AND
+// run so one run's couple never pulls in another's.
+function runKey(v) {
+  return formatRunText(String(v || '')).trim().toLowerCase();
+}
+
 // Scans every couple_id in use for the highest "Couple N" number so staff
 // don't have to remember or hunt down the last one assigned.
 function nextCoupleNumber() {
@@ -3652,8 +3666,10 @@ function currentCoupleMembers() {
   const tag = coupleTag(document.getElementById('rf-couple_id')?.value);
   if (!tag) return [];
   const curId = document.getElementById('rf-id')?.value || '';
+  const curRun = runKey(document.getElementById('rf-run_text')?.value);
   return rows.filter(r => {
     if (String(r.id) === String(curId)) return false;
+    if (runKey(r.run_text) !== curRun) return false;  // a couple's samples share one run
     const eff = (r.id in _pendingCoupleOps) ? _pendingCoupleOps[r.id] : coupleTag(r.couple_id);
     return coupleTag(eff) === tag;
   });
@@ -3664,7 +3680,13 @@ function renderCoupleChips() {
   if (!box) return;
   const members = currentCoupleMembers();
   if (!members.length) { box.innerHTML = ''; return; }
-  box.innerHTML = members.map(m => {
+  const tag = coupleTag(document.getElementById('rf-couple_id')?.value);
+  const cap = coupleCapacity(tag);
+  const kind = cap === 3 ? 'trio' : 'couple';
+  const warn = (members.length + 1 > cap)
+    ? `<div style="flex-basis:100%;padding:6px 10px;margin-bottom:2px;border-radius:7px;background:rgba(220,38,38,.10);border:1px solid rgba(220,38,38,.3);color:#b91c1c;font-size:11.5px;font-weight:700">⚠ ${esc(tag)} has ${members.length + 1} samples — a ${kind} should have ${cap}. Unlink the extras below.</div>`
+    : '';
+  box.innerHTML = warn + members.map(m => {
     const nm = esc(String(m.name || '').trim() || String(m.gen_id || '').trim() || '?');
     const run = m.run_text ? esc(formatRunText(m.run_text)) : '';
     const pending = (m.id in _pendingCoupleOps) ? ' · will link on Save' : '';
@@ -3687,7 +3709,10 @@ function searchCouplePartner(q) {
   const query = String(q || '').toLowerCase().trim();
   if (query.length < 2) { hideCoupleResults(); return; }
   const curId = document.getElementById('rf-id').value;
-  const matches = rows.filter(r => String(r.id) !== String(curId) && (
+  const curRun = runKey(document.getElementById('rf-run_text')?.value);
+  const matches = rows.filter(r => String(r.id) !== String(curId)
+    && (!curRun || runKey(r.run_text) === curRun)  // partners come from the same run
+    && (
     (r.name || '').toLowerCase().includes(query) ||
     (r.gen_id || '').toLowerCase().includes(query) ||
     (r.and_id || '').toLowerCase().includes(query) ||
@@ -3721,16 +3746,37 @@ function linkCouplePartner(partnerId) {
   if (search) search.value = '';
   if (!partner) { toast('That sample is out of date — refresh and try again', 'err'); return; }
 
+  const curRun = runKey(document.getElementById('rf-run_text')?.value);
+  if (curRun && runKey(partner.run_text) !== curRun) {
+    toast('Partners must be in the same run as this sample.', 'err');
+    return;
+  }
+
   const inp = document.getElementById('rf-couple_id');
   const partnerTag = coupleTag(partner.couple_id);
   const formTag = coupleTag(inp.value);
   // Prefer the partner's existing tag (join their couple); otherwise reuse the
   // tag already typed here; otherwise mint the next unused number.
   const shared = partnerTag || formTag || ('Couple ' + nextCoupleNumber());
-  inp.value = shared;
 
+  // Snapshot so the link can be undone if it would overfill the couple/trio.
+  const prevVal = inp.value;
+  const prevOps = { ..._pendingCoupleOps };
+
+  inp.value = shared;
   if (partnerTag !== shared) _pendingCoupleOps[partner.id] = shared;  // partner needs the tag written on Save
   else delete _pendingCoupleOps[partner.id];                         // already tagged — nothing to write
+
+  // Self + partners must stay within the couple (2) or trio (3) size.
+  const cap = coupleCapacity(shared);
+  if (currentCoupleMembers().length + 1 > cap) {
+    inp.value = prevVal;
+    _pendingCoupleOps = prevOps;
+    const kind = cap === 3 ? 'trio' : 'couple';
+    toast(`A ${kind} can only hold ${cap} samples — unlink someone first, or use a Trio tag for 3.`, 'err');
+    renderCoupleChips();
+    return;
+  }
   renderCoupleChips();
 }
 
