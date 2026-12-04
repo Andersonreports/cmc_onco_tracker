@@ -404,6 +404,15 @@ def update_remarks_bulk(items: list[dict], value: str = "") -> dict:
 
 _EXOME_DATE_RE = re.compile(r"^(\d{1,2})-(\d{1,2})-(\d{4})$")
 
+# Mirrors the frontend's isNonReportable() (both cmc-sample-tracking.html and
+# exome-tracker/index.html) — a sample tagged Non Reportable in either tracker
+# must read that way in both, so it's excluded from Overdue everywhere.
+_NON_REPORTABLE_RE = re.compile(r"non[\s-]*reportable", re.I)
+
+
+def _is_non_reportable_remark(text: str) -> bool:
+    return bool(_NON_REPORTABLE_RE.search(text or ""))
+
 
 def _exome_date_to_iso(value: str) -> str:
     """reports_client normalizes exome dates to DD-MM-YYYY; the sheet
@@ -433,7 +442,10 @@ def sync_from_exome_tracker() -> dict:
     """Auto-fill CMC's "Report released date" and "Remarks" from the exome
     tracker's own record for any CMC sample that doesn't have one here yet,
     matched by Anderson ID. Fills blanks only — never overwrites something
-    already entered directly in the CMC sheet. Best-effort: any failure is
+    already entered directly in the CMC sheet. The one exception is a Non
+    Reportable remark: that flag is appended even onto a CMC row that already
+    has its own remarks text, so the sample reads as Non Reportable (and so
+    drops out of Overdue) in both trackers. Best-effort: any failure is
     returned, never raised, since this runs opportunistically (after an
     exome edit, and on a periodic timer) and must never disrupt its caller.
     """
@@ -464,10 +476,20 @@ def sync_from_exome_tracker() -> dict:
                 if released:
                     release_items.append({"sheetName": sheet_name, "rowIndex": row_index, "value": released})
 
-            if not row.get("remarks"):
-                remarks = str(rec.get("remarks") or "").strip()
-                if remarks:
-                    remarks_items.append({"sheetName": sheet_name, "rowIndex": row_index, "value": remarks})
+            cmc_remarks = str(row.get("remarks") or "").strip()
+            exome_remarks = str(rec.get("remarks") or "").strip()
+            if not cmc_remarks:
+                if exome_remarks:
+                    remarks_items.append({"sheetName": sheet_name, "rowIndex": row_index, "value": exome_remarks})
+            elif _is_non_reportable_remark(exome_remarks) and not _is_non_reportable_remark(cmc_remarks):
+                # CMC already carries its own remark (entered directly in the
+                # sheet) — keep it, just append the Non Reportable flag so this
+                # sample is excluded from Overdue here too (see calculateStatus
+                # in cmc-sample-tracking.html).
+                remarks_items.append({
+                    "sheetName": sheet_name, "rowIndex": row_index,
+                    "value": f"{cmc_remarks} | Non Reportable",
+                })
 
     result = {"success": True, "updatedReleaseDates": 0, "updatedRemarks": 0, "errors": []}
 
