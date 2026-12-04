@@ -2952,7 +2952,7 @@ function getTatAlerts() {
   const warnLimit = new Date(today); warnLimit.setDate(warnLimit.getDate() + TAT_WARN_DAYS);
 
   const dueSoon = [], overdue = [], dueToday = [];
-  applySelfFilter(rows).filter(isPending).forEach(r => {
+  applySelfFilter(rows).filter(isPending).filter(r => !isNonReportable(r)).forEach(r => {
     const td = parseTatDate(r);
     if (!td) return;
     td.setHours(0,0,0,0);
