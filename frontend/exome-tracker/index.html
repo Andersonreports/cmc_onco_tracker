@@ -2547,8 +2547,19 @@ const COL_MAP = {
   couple_id: ['couple id','couple_id','couple no','couple number','couple tag','couple'],
 };
 
+// CMC-RUN runs are a separate numbering track from the exome tracker's own
+// Run-N sequence (new, started well after FIRST_RUN_WITH_RELEASE_DATES) — a
+// bare "CMC-RUN-1" would otherwise parse to run_number 1 and collide with the
+// tracker's real early runs, wrongly auto-releasing it via the pre-54 legacy
+// rule in getStatus() even with no report_release_date. Offsetting keeps its
+// number well outside that legacy range (and the DEFAULT_RUN_NUMBER sentinel)
+// while preserving relative order within the CMC-RUN track for sorting.
+const CMC_RUN_NUMBER_OFFSET = 1000000;
+
 function extractRunNumber(text) {
   if (!text) return null;
+  const cmcRun = text.match(/CMC[\s-]*RUN[\s-]*(\d+)/i);
+  if (cmcRun) return CMC_RUN_NUMBER_OFFSET + parseInt(cmcRun[1], 10);
   const m = text.match(/Run[\s-]*(\d+)/i);
   return m ? parseInt(m[1], 10) : null;
 }
