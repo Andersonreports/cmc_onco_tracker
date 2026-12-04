@@ -2738,6 +2738,14 @@ function isMccPositive(r) {
   return MCC_POSITIVE_REMARK.test(r.remarks || '');
 }
 
+// A sample marked Non Reportable isn't waiting on a report that's coming, so
+// it's kept out of the Overdue list (see getOverdueRows) even past its TAT date.
+const NON_REPORTABLE_REMARK = /non[\s\-]*reportable/i;
+
+function isNonReportable(r) {
+  return NON_REPORTABLE_REMARK.test(r.remarks || '');
+}
+
 // The one reason (if any) a sample must not be allocated — drives the block
 // guards and the "cannot proceed" alert. Empty string means it may be allocated.
 function allocationBlockReason(r) {
@@ -2753,7 +2761,7 @@ function isBlockedFromAllocation(r) {
 // The standard remarks offered as a per-sample dropdown and as the "Status"
 // table filter. Functional ones change workflow (detected by the regexes above
 // and isRepeatSample); indicational ones are status notes with no side effects.
-const FUNCTIONAL_REMARKS = ['Repeat Sample', 'MCC Positive', 'QC Fail'];
+const FUNCTIONAL_REMARKS = ['Repeat Sample', 'MCC Positive', 'QC Fail', 'Non Reportable'];
 const INDICATIONAL_REMARKS = [
   'History Not Available',
   'Analysis Completed',
@@ -2769,9 +2777,10 @@ const REMARK_FILTER_OPTIONS = [...FUNCTIONAL_REMARKS, ...INDICATIONAL_REMARKS];
 // indicational ones are a plain case-insensitive substring of the remark text.
 function matchesRemarkStatus(r, option) {
   switch (option) {
-    case 'Repeat Sample': return isRepeatSample(r);
-    case 'MCC Positive':  return isMccPositive(r);
-    case 'QC Fail':       return isQcFailed(r);
+    case 'Repeat Sample':   return isRepeatSample(r);
+    case 'MCC Positive':    return isMccPositive(r);
+    case 'QC Fail':         return isQcFailed(r);
+    case 'Non Reportable':  return isNonReportable(r);
     default:              return (r.remarks || '').toLowerCase().includes(option.toLowerCase());
   }
 }
@@ -5933,6 +5942,7 @@ const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text', 'client','tat'
 function getOverdueRows() {
   const today = new Date(); today.setHours(0,0,0,0);
   return applySelfFilter(rows).filter(r => {
+    if (isNonReportable(r)) return false;
     if (!isPending(r)) return false;
     const td = parseTatDate(r);
     if (!td) return false;
@@ -5940,8 +5950,7 @@ function getOverdueRows() {
     return td < today;
   }).map(r => {
     const td = parseTatDate(r); td.setHours(0,0,0,0);
-    const today2 = new Date(); today2.setHours(0,0,0,0);
-    const diff = Math.round((today2 - td) / 86400000);
+    const diff = Math.round((today - td) / 86400000);
     return { ...r, _overdue_days: diff };
   }).sort((a,b) => _sortDir.overdue === 'asc' ? (b._overdue_days - a._overdue_days) : (a._overdue_days - b._overdue_days));
 }

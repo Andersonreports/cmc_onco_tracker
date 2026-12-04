@@ -2522,6 +2522,18 @@ Anderson Diagnostics`;
             return /REP(?:EAT|AET)\s*SAMPLE/.test(remarks);
         }
 
+        // Someone has manually noted in the sheet that this sample can't be reported —
+        // it shouldn't keep sitting in the Overdue bucket chasing a report that isn't
+        // coming. Doesn't affect any other status, only keeps it out of Overdue.
+        function isNonReportable(row, sheetName = null) {
+            const targetSheet = sheetName || row._sourceSheet || currentSheet;
+            const remarks = String(
+                row['remarks'] || row['Remarks'] || row['REMARKS'] ||
+                getFieldValue(row, 'remarks', targetSheet) || ''
+            ).toUpperCase();
+            return /NON[\s-]*REPORTABLE/.test(remarks);
+        }
+
         function calculateStatus(row, sheetName = null) {
             const targetSheet = sheetName || row._sourceSheet || currentSheet;
 
@@ -2546,7 +2558,7 @@ Anderson Diagnostics`;
             const today = new Date();
             today.setHours(0, 0, 0, 0);
 
-            if (tatDate && tatDate < today) return 'Overdue';
+            if (tatDate && tatDate < today && !isNonReportable(row, targetSheet)) return 'Overdue';
             return 'Ongoing';
         }
 
