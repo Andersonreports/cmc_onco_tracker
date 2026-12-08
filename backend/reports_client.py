@@ -204,10 +204,23 @@ _date_out = _date_norm
 
 UNASSIGNED_RUN = 9999
 
+# CMC-RUN runs are a separate numbering track from the exome tracker's own
+# Run-N sequence (new, started well after the app's FIRST_RUN_WITH_RELEASE_DATES
+# cutoff) — a bare "CMC-RUN-4" would otherwise parse to run_number 4 and collide
+# with the tracker's real early runs, wrongly auto-releasing it via the pre-54
+# legacy rule even with no report_release_date. Offsetting keeps its number
+# well outside that legacy range while preserving relative order for sorting.
+CMC_RUN_NUMBER_OFFSET = 1000000
+_CMC_RUN_RE = re.compile(r"CMC[\s-]*RUN[\s-]*(\d+)", re.IGNORECASE)
+
 
 def _run_number(run_text: str) -> int:
     """Last number in the run label, e.g. 'SURFseq- Run-102' -> 102."""
-    nums = re.findall(r"\d+", str(run_text or ""))
+    text = str(run_text or "")
+    cmc_run = _CMC_RUN_RE.search(text)
+    if cmc_run:
+        return CMC_RUN_NUMBER_OFFSET + int(cmc_run.group(1))
+    nums = re.findall(r"\d+", text)
     return int(nums[-1]) if nums else UNASSIGNED_RUN
 
 
