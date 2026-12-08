@@ -291,6 +291,7 @@
     .b-can{background:rgba(100,116,139,.12);color:#475569;border:1px solid rgba(100,116,139,.28)}
     .b-qcf{background:rgba(239,68,68,.14);color:#b91c1c;border:1px solid rgba(239,68,68,.35)}
     .b-mcc{background:rgba(234,88,12,.14);color:#c2410c;border:1px solid rgba(234,88,12,.35)}
+    .b-nrep{background:rgba(14,116,144,.14);color:#0e7490;border:1px solid rgba(14,116,144,.35)}
     .qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:13px}
     .qcard{
       padding:15px 17px;border-radius:var(--rs);border-left:3px solid transparent;
@@ -553,6 +554,10 @@
     #qmodal-body tr.row-status-mcc td{color:#c2410c !important;background:rgba(234,88,12,.06) !important}
     #qmodal-body tr.row-status-mcc .col-mono{
       color:#c2410c !important;background:rgba(234,88,12,.10) !important;border-color:rgba(234,88,12,.30) !important;
+    }
+    #qmodal-body tr.row-status-nonreportable td{color:#0e7490 !important;background:rgba(14,116,144,.06) !important}
+    #qmodal-body tr.row-status-nonreportable .col-mono{
+      color:#0e7490 !important;background:rgba(14,116,144,.10) !important;border-color:rgba(14,116,144,.30) !important;
     }
     th.col-w-test, td.col-w-test,
     #qmodal-body th.col-w-test, #qmodal-body td.col-w-test{
@@ -2822,6 +2827,7 @@ function getStatus(r) {
   if (run < FIRST_RUN_WITH_RELEASE_DATES || hasRelDate) return 'Released';
   if (isQcFailed(r)) return 'QC Failed';
   if (isMccPositive(r)) return 'MCC Positive';
+  if (isNonReportable(r)) return 'Non Reportable';
   if (isRepeatSample(r)) return 'Repeat Sample';
   if (isSentToSiva(r)) return 'On Hold';
   if (isContaminated(r)) return 'Contaminated';
@@ -3622,10 +3628,10 @@ function statusNameColor(status) {
 function badgeHtml(status) {
   const cls = {
     'Yet to Start':'b-yet','Ongoing':'b-ong','Released':'b-rel','Cancelled':'b-can',
-    'On Hold':'b-can','Repeat Sample':'b-rel','Contaminated':'b-can','QC Failed':'b-qcf','MCC Positive':'b-mcc'
+    'On Hold':'b-can','Repeat Sample':'b-rel','Contaminated':'b-can','QC Failed':'b-qcf','MCC Positive':'b-mcc','Non Reportable':'b-nrep'
   }[status] || 'b-yet';
   const icon = {'Yet to Start':IC.pin,'Ongoing':IC.user,'Released':IC.rocket,
-                'Cancelled':IC.ban,'On Hold':IC.ban,'Repeat Sample':IC.rocket,'Contaminated':IC.ban,'QC Failed':IC.ban,'MCC Positive':IC.ban}[status]||'';
+                'Cancelled':IC.ban,'On Hold':IC.ban,'Repeat Sample':IC.rocket,'Contaminated':IC.ban,'QC Failed':IC.ban,'MCC Positive':IC.ban,'Non Reportable':IC.ban}[status]||'';
   return `<span class="badge ${cls}">${icon} ${esc(status)}</span>`;
 }
 
@@ -5311,6 +5317,7 @@ function buildModalTable(data, cols, applyStatusColors = false) {
       else if (st === 'Yet to Start') rowClass = 'row-status-yet';
       else if (st === 'QC Failed') rowClass = 'row-status-qcfail';
       else if (st === 'MCC Positive') rowClass = 'row-status-mcc';
+      else if (st === 'Non Reportable') rowClass = 'row-status-nonreportable';
     }
     return `<tr class="${rowClass} ${priorityRowClass(r)}"${rowEditAttrs(r)}>${visibleCols.map(c=>{
     const v = r[c]||'';
@@ -5560,6 +5567,7 @@ function openColorGuideModal() {
         <div class="legend-row"><span class="legend-sample"><span class="name-cancelled">Sample Name</span></span><span class="legend-desc">Struck-through name — Cancelled</span></div>
         <div class="legend-row"><span class="legend-sample">${badgeHtml('QC Failed')}</span><span class="legend-desc">Red "QC Failed" tag — failed QC, cannot be allocated or proceed</span></div>
         <div class="legend-row"><span class="legend-sample">${badgeHtml('MCC Positive')}</span><span class="legend-desc">Orange "MCC Positive" tag — maternal contamination, cannot be allocated or proceed</span></div>
+        <div class="legend-row"><span class="legend-sample">${badgeHtml('Non Reportable')}</span><span class="legend-desc">Teal "Non Reportable" tag — marked Non Reportable, won't be released</span></div>
       </div>
     </div>`;
   document.getElementById('qmodal-backdrop').classList.add('open');
