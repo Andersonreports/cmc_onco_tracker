@@ -213,6 +213,13 @@ UNASSIGNED_RUN = 9999
 CMC_RUN_NUMBER_OFFSET = 1000000
 _CMC_RUN_RE = re.compile(r"CMC[\s-]*RUN[\s-]*(\d+)", re.IGNORECASE)
 
+# Any other run label that isn't a plain "Run-<n>" (a code between "Run" and
+# the number, like "Run-CAG-005A") is some other new numbering track, not the
+# tracker's own early runs — same collision as CMC-RUN above, so it gets its
+# own offset instead of whatever stray digits happen to show up in the label.
+OTHER_RUN_NUMBER_OFFSET = 2000000
+_RUN_PREFIXED_RE = re.compile(r"run[\s-]*(\d+)", re.IGNORECASE)
+
 
 def _run_number(run_text: str) -> int:
     """Last number in the run label, e.g. 'SURFseq- Run-102' -> 102."""
@@ -220,8 +227,11 @@ def _run_number(run_text: str) -> int:
     cmc_run = _CMC_RUN_RE.search(text)
     if cmc_run:
         return CMC_RUN_NUMBER_OFFSET + int(cmc_run.group(1))
+    run_prefixed = _RUN_PREFIXED_RE.search(text)
+    if run_prefixed:
+        return int(run_prefixed.group(1))
     nums = re.findall(r"\d+", text)
-    return int(nums[-1]) if nums else UNASSIGNED_RUN
+    return OTHER_RUN_NUMBER_OFFSET + int(nums[-1]) if nums else UNASSIGNED_RUN
 
 
 def report_id(rec: dict) -> str:
