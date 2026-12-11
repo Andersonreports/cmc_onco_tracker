@@ -2552,21 +2552,37 @@ const COL_MAP = {
   couple_id: ['couple id','couple_id','couple no','couple number','couple tag','couple'],
 };
 
-// CMC-RUN runs are a separate numbering track from the exome tracker's own
-// Run-N sequence (new, started well after FIRST_RUN_WITH_RELEASE_DATES) — a
-// bare "CMC-RUN-1" would otherwise parse to run_number 1 and collide with the
-// tracker's real early runs, wrongly auto-releasing it via the pre-54 legacy
-// rule in getStatus() even with no report_release_date. Offsetting keeps its
-// number well outside that legacy range (and the DEFAULT_RUN_NUMBER sentinel)
-// while preserving relative order within the CMC-RUN track for sorting.
-const CMC_RUN_NUMBER_OFFSET = 1000000;
+// The tracker's own continuous Run-N numbering is always just "Run-<n>",
+// optionally tagged with the one sequencing-platform name that's long been
+// part of it ("SURFseq- Run-102") — nothing else. Any other label is some
+// other system's numbering track that starts over at small numbers of its
+// own — a code could sit before "Run" (like "CMC-RUN-4") or between "Run"
+// and the number (like "Run-CAG-005A"), and more such codes will keep
+// showing up as new run types are added. Any of them would otherwise parse
+// to a bare small number and collide with the tracker's real early runs,
+// wrongly auto-releasing it via the pre-54 legacy rule in getStatus() even
+// with no report_release_date. Rather than hard-coding every new code by
+// name, each foreign scheme (the label with its digits and separators
+// stripped out) gets its own offset derived from its own name, keeping it
+// well outside the legacy range (and the DEFAULT_RUN_NUMBER sentinel) and
+// distinct from every other foreign scheme.
+const FOREIGN_RUN_BASE_OFFSET = 1000000;
+
+function schemeBucket(scheme) {
+  let h = 0;
+  for (let i = 0; i < scheme.length; i++) h = (h * 31 + scheme.charCodeAt(i)) >>> 0;
+  return h % 1000;
+}
 
 function extractRunNumber(text) {
   if (!text) return null;
-  const cmcRun = text.match(/CMC[\s-]*RUN[\s-]*(\d+)/i);
-  if (cmcRun) return CMC_RUN_NUMBER_OFFSET + parseInt(cmcRun[1], 10);
-  const m = text.match(/Run[\s-]*(\d+)/i);
-  return m ? parseInt(m[1], 10) : null;
+  const trimmed = String(text).trim();
+  const native = trimmed.match(/^(?:surfseq[\s-]*)?run[\s-]*(\d+)\s*$/i);
+  if (native) return parseInt(native[1], 10);
+  const nums = trimmed.match(/\d+/g);
+  if (!nums) return null;
+  const scheme = trimmed.replace(/[\d\s\-_.]+/g, '').toLowerCase() || 'other';
+  return FOREIGN_RUN_BASE_OFFSET * (1 + schemeBucket(scheme)) + parseInt(nums[nums.length - 1], 10);
 }
 
 // Categories that jump the queue, checked as each run is imported.

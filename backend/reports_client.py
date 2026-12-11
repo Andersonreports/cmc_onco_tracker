@@ -7,6 +7,7 @@ import ssl
 import threading
 import urllib.error
 import urllib.request
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -204,34 +205,36 @@ _date_out = _date_norm
 
 UNASSIGNED_RUN = 9999
 
-# CMC-RUN runs are a separate numbering track from the exome tracker's own
-# Run-N sequence (new, started well after the app's FIRST_RUN_WITH_RELEASE_DATES
-# cutoff) — a bare "CMC-RUN-4" would otherwise parse to run_number 4 and collide
-# with the tracker's real early runs, wrongly auto-releasing it via the pre-54
-# legacy rule even with no report_release_date. Offsetting keeps its number
-# well outside that legacy range while preserving relative order for sorting.
-CMC_RUN_NUMBER_OFFSET = 1000000
-_CMC_RUN_RE = re.compile(r"CMC[\s-]*RUN[\s-]*(\d+)", re.IGNORECASE)
-
-# Any other run label that isn't a plain "Run-<n>" (a code between "Run" and
-# the number, like "Run-CAG-005A") is some other new numbering track, not the
-# tracker's own early runs — same collision as CMC-RUN above, so it gets its
-# own offset instead of whatever stray digits happen to show up in the label.
-OTHER_RUN_NUMBER_OFFSET = 2000000
-_RUN_PREFIXED_RE = re.compile(r"run[\s-]*(\d+)", re.IGNORECASE)
+# The tracker's own continuous Run-N numbering is always just "Run-<n>",
+# optionally tagged with the one sequencing-platform name that's long been
+# part of it ("SURFseq- Run-102") — nothing else. Any other label is some
+# other system's numbering track that starts over at small numbers of its
+# own — a code could sit before "Run" (like "CMC-RUN-4") or between "Run"
+# and the number (like "Run-CAG-005A"), and more such codes will keep
+# showing up as new run types are added. Any of them would otherwise parse
+# to a bare small number and collide with the tracker's real early runs,
+# wrongly auto-releasing it via the pre-54 legacy rule below even with no
+# report_release_date. Rather than hard-coding every new code by name, each
+# foreign scheme (the label with its digits and separators stripped out)
+# gets its own offset derived from its own name, keeping it well outside
+# the legacy range and distinct from every other foreign scheme.
+_NATIVE_RUN_RE = re.compile(r"^(?:surfseq[\s-]*)?run[\s-]*(\d+)\s*$", re.IGNORECASE)
+_FOREIGN_RUN_BASE_OFFSET = 1_000_000
+_NON_SCHEME_CHARS = re.compile(r"[\d\s\-_.]+")
 
 
 def _run_number(run_text: str) -> int:
     """Last number in the run label, e.g. 'SURFseq- Run-102' -> 102."""
-    text = str(run_text or "")
-    cmc_run = _CMC_RUN_RE.search(text)
-    if cmc_run:
-        return CMC_RUN_NUMBER_OFFSET + int(cmc_run.group(1))
-    run_prefixed = _RUN_PREFIXED_RE.search(text)
-    if run_prefixed:
-        return int(run_prefixed.group(1))
+    text = str(run_text or "").strip()
+    native = _NATIVE_RUN_RE.match(text)
+    if native:
+        return int(native.group(1))
     nums = re.findall(r"\d+", text)
-    return OTHER_RUN_NUMBER_OFFSET + int(nums[-1]) if nums else UNASSIGNED_RUN
+    if not nums:
+        return UNASSIGNED_RUN
+    scheme = _NON_SCHEME_CHARS.sub("", text).lower() or "other"
+    bucket = zlib.crc32(scheme.encode()) % 1000
+    return _FOREIGN_RUN_BASE_OFFSET * (1 + bucket) + int(nums[-1])
 
 
 def report_id(rec: dict) -> str:
