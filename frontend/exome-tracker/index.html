@@ -2553,8 +2553,9 @@ const COL_MAP = {
 };
 
 // The tracker's own continuous Run-N numbering is always just "Run-<n>",
-// optionally tagged with the one sequencing-platform name that's long been
-// part of it ("SURFseq- Run-102") — nothing else. Any other label is some
+// optionally tagged with one of the sequencing-platform names that have
+// long been part of it ("SURFseq- Run-102", "Genolab Run-102") — nothing
+// else. Any other label is some
 // other system's numbering track that starts over at small numbers of its
 // own — a code could sit before "Run" (like "CMC-RUN-4") or between "Run"
 // and the number (like "Run-CAG-005A"), and more such codes will keep
@@ -2577,7 +2578,7 @@ function schemeBucket(scheme) {
 function extractRunNumber(text) {
   if (!text) return null;
   const trimmed = String(text).trim();
-  const native = trimmed.match(/^(?:surfseq[\s-]*)?run[\s-]*(\d+)\s*$/i);
+  const native = trimmed.match(/^(?:(?:surfseq|genolab)[\s-]*)?run[\s-]*(\d+)\s*$/i);
   if (native) return parseInt(native[1], 10);
   const nums = trimmed.match(/\d+/g);
   if (!nums) return null;

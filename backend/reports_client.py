@@ -206,8 +206,9 @@ _date_out = _date_norm
 UNASSIGNED_RUN = 9999
 
 # The tracker's own continuous Run-N numbering is always just "Run-<n>",
-# optionally tagged with the one sequencing-platform name that's long been
-# part of it ("SURFseq- Run-102") — nothing else. Any other label is some
+# optionally tagged with one of the sequencing-platform names that have long
+# been part of it ("SURFseq- Run-102", "Genolab Run-102") — nothing else. Any
+# other label is some
 # other system's numbering track that starts over at small numbers of its
 # own — a code could sit before "Run" (like "CMC-RUN-4") or between "Run"
 # and the number (like "Run-CAG-005A"), and more such codes will keep
@@ -218,7 +219,7 @@ UNASSIGNED_RUN = 9999
 # foreign scheme (the label with its digits and separators stripped out)
 # gets its own offset derived from its own name, keeping it well outside
 # the legacy range and distinct from every other foreign scheme.
-_NATIVE_RUN_RE = re.compile(r"^(?:surfseq[\s-]*)?run[\s-]*(\d+)\s*$", re.IGNORECASE)
+_NATIVE_RUN_RE = re.compile(r"^(?:(?:surfseq|genolab)[\s-]*)?run[\s-]*(\d+)\s*$", re.IGNORECASE)
 _FOREIGN_RUN_BASE_OFFSET = 1_000_000
 _NON_SCHEME_CHARS = re.compile(r"[\d\s\-_.]+")
 
