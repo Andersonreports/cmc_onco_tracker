@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import ssl
 import threading
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -297,7 +299,7 @@ def report_id(rec: dict) -> str:
     return ""
 
 
-def _to_app(rec: dict) -> dict:
+def _to_app(rec: dict, overlay: dict | None = None) -> dict:
     row: dict = {}
     for app_key, it_key in FIELD_MAP.items():
         val = rec.get(it_key)
@@ -322,7 +324,11 @@ def _to_app(rec: dict) -> dict:
     row["analyst"] = re.sub(r"\s*\([^)]*\)", "", raw).strip()
     row["sno"] = ""
 
-    local = _overlay_get(row["id"])
+    if overlay is None:
+        local = _overlay_get(row["id"])
+    else:
+        local = overlay.get(row["id"]) if row["id"] else None
+        local = local if isinstance(local, dict) else {}
     for f in _LOCAL_FIELDS:
         row[f] = local.get(f, "")
     for f in _FORMERLY_LOCAL:
@@ -445,9 +451,59 @@ def status() -> dict:
 def list_reports() -> list[dict]:
     """visible=False is API's own soft delete, set from their side. The tracker
     never sets it and shows a called-off sample by its remarks instead, but it
-    still honours a row they have hidden."""
-    return [_to_app(rec) for rec in _records(_post(PATH_LIST, {"sample_data": {}}))
-            if rec.get("visible", True)]
+    still honours a row they have hidden.
+
+    Always read fresh: the save paths rebuild whole records from this, so it
+    must never serve a stale copy. Polling goes through list_snapshot()."""
+    records = _records(_post(PATH_LIST, {"sample_data": {}}))
+    overlay = _overlay_all()          # once for the whole list, not per record
+    return [_to_app(rec, overlay) for rec in records if rec.get("visible", True)]
+
+
+# Every open tracker tab polls the full list every 30 s. One serialized copy
+# is shared by all of them for LIST_CACHE_SECONDS, so N tabs polling together
+# cost one call to IT instead of N, and its ETag lets a tab that is already up
+# to date get an empty 304 back. A save in this process drops the copy; the
+# page asks for ?fresh=1 right after its own saves, which covers a save that
+# was handled by the other gunicorn worker.
+LIST_CACHE_SECONDS = float(_env_path("REPORTS_LIST_CACHE_SECONDS", "10"))
+_list_lock = threading.Lock()
+_list_cache: dict = {"at": 0.0, "body": b"", "etag": ""}
+_list_writes = 0
+
+
+def invalidate_list_cache() -> None:
+    global _list_writes
+    _list_writes += 1
+    _list_cache["at"] = 0.0
+
+
+def _cached_list(max_age: float) -> tuple[bytes, str] | None:
+    c = _list_cache
+    if max_age > 0 and c["body"] and time.monotonic() - c["at"] < max_age:
+        return c["body"], c["etag"]
+    return None
+
+
+def list_snapshot(max_age: float = 0.0) -> tuple[bytes, str]:
+    """(JSON body, ETag) of the list, reusing a copy up to max_age seconds old.
+
+    Requests that arrive while a fetch is in flight wait for it and share its
+    result instead of each starting their own.
+    """
+    hit = _cached_list(max_age)
+    if hit:
+        return hit
+    with _list_lock:
+        hit = _cached_list(max_age)
+        if hit:
+            return hit
+        started, writes = time.monotonic(), _list_writes
+        body = json.dumps(list_reports(), ensure_ascii=False, separators=(",", ":")).encode()
+        etag = '"' + hashlib.blake2b(body, digest_size=16).hexdigest() + '"'
+        if writes == _list_writes:    # a save landing mid-fetch may be missing from it
+            _list_cache.update(at=started, body=body, etag=etag)
+        return body, etag
 
 
 def get_report(report_id_: str) -> dict | None:
@@ -460,7 +516,9 @@ def get_report(report_id_: str) -> dict | None:
 
 def create_report(payload: dict) -> dict:
     rec = _to_it(payload)
+    invalidate_list_cache()
     resp = _post(PATH_INSERT, {"sample_data": rec})
+    invalidate_list_cache()           # and again, for a poll that read mid-save
     row = dict(payload)
     row["last_updated_at"] = rec["last_updated_at"]
     gen_id = str(payload.get("gen_id") or "").strip()
@@ -496,7 +554,9 @@ def update_report(report_id_: str, payload: dict) -> dict | None:
     rec = _to_it(payload, record_id=report_id_)
     if not rec.get("id"):
         return None
+    invalidate_list_cache()
     resp = _post(PATH_UPDATE, {"sample_data": rec})
+    invalidate_list_cache()           # and again, for a poll that read mid-save
     print(f"[reports_client] {PATH_UPDATE} response for id={report_id_}: {resp}")
     payload["last_updated_at"] = rec["last_updated_at"]
     _overlay_set(report_id_, payload)
@@ -535,7 +595,9 @@ def bulk_add(reports: list[dict]) -> int:
     if not reports:
         return 0
     recs = [_to_it(r) for r in reports]
+    invalidate_list_cache()
     _post(PATH_BULK, {"sample_data": recs})
+    invalidate_list_cache()           # and again, for a poll that read mid-save
     _notify([(r, "", r.get("pri_rev", "")) for r in reports])
     _notify_uploads(reports)
     _notify_flags([(r, "", r.get("remarks", "")) for r in reports])

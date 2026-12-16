@@ -1,6 +1,6 @@
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 import exome_notifications
@@ -121,8 +121,15 @@ def read_notifications(payload: NotificationsReadIn, request: Request):
 
 
 @router.get("/reports")
-def list_reports(request: Request):
-    return reports_client.list_reports()
+def list_reports(request: Request, fresh: bool = False):
+    """The page polls this every 30 s. A tab that already has the current list
+    sends its ETag back and gets an empty 304; ?fresh=1 (sent right after a
+    save) skips the shared copy so the change shows at once."""
+    body, etag = reports_client.list_snapshot(0 if fresh else reports_client.LIST_CACHE_SECONDS)
+    headers = {"ETag": etag, "Cache-Control": "no-cache"}
+    if etag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
+    return Response(body, media_type="application/json", headers=headers)
 
 
 def _stamped(report: ReportIn, request: Request) -> dict:

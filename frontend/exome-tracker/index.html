@@ -8,7 +8,10 @@
   <link rel="icon" href="/and-logo.png" type="image/png" />
   <link rel="apple-touch-icon" href="/and-logo.png" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
-  <script src="xlsx.min.js"></script>
+  <!-- The Excel library (944 KB) is only parsed when someone uploads or downloads a
+       sheet — see loadXLSX(). The prefetch just warms the browser cache so that
+       first use doesn't wait on the network. -->
+  <link rel="prefetch" href="xlsx.min.js" as="script" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
 
@@ -4293,23 +4296,66 @@ function canonicalReviewers(list) {
   });
 }
 
-async function fetchReports(silent) {
+// The list's fingerprint from the server. Sent back on every fetch, so when
+// nothing has changed the server answers 304 with no body and the page skips
+// the parse, the storage write and the full re-render — most polls.
+let _reportsEtag = '';
+let _pollInFlight = false;
+
+// Overdue counts and "days left" move with the calendar, so a new day
+// re-renders even when the data itself hasn't changed.
+function todayKey() { return new Date().toDateString(); }
+let _lastRenderDay = '';
+
+// poll: the 30 s background refresh, which may be served the server's shared
+// copy (up to a few seconds old). Everything else — boot, Refresh, and the
+// reload after a save — asks for a fresh read so a change shows at once.
+async function fetchReports(silent, { poll = false } = {}) {
+  if (poll && _pollInFlight) return;      // a slow server: don't stack polls up
+  if (poll) _pollInFlight = true;
   try {
-    const resp = await fetch('api/reports', { credentials: 'same-origin' });
+    const headers = _reportsEtag ? { 'If-None-Match': _reportsEtag } : {};
+    const resp = await fetch(poll ? 'api/reports' : 'api/reports?fresh=1',
+                             { credentials: 'same-origin', cache: 'no-store', headers });
+    if (resp.status === 304) {
+      if (_lastRenderDay !== todayKey()) refreshAll();
+      if (!silent) toast(`Synced — ${rows.length} rows, already up to date`);
+      return;
+    }
     if (!resp.ok) throw await apiError(resp);
-    rows = canonicalReviewers(await resp.json());
+    const data = await resp.json();
+    rows = canonicalReviewers(data);
+    _reportsEtag = resp.headers.get('ETag') || '';
     saveToStorage(rows);
     refreshAll();
     if (!silent) toast(`Synced — ${rows.length} rows from database`);
   } catch(e) {
     if (!silent) toast('Failed to fetch reports: ' + e.message, 'err');
+  } finally {
+    if (poll) _pollInFlight = false;
   }
 }
 
+// Background tabs stop polling (and stop re-rendering pages nobody is
+// looking at); coming back fetches straight away, so nothing is stale.
+let _notifTimer = null;
 function startAutoSync() {
   if (sheetTimer) clearInterval(sheetTimer);
-  sheetTimer = setInterval(() => fetchReports(true), SYNC_INTERVAL);
+  if (_notifTimer) clearInterval(_notifTimer);
+  sheetTimer = setInterval(() => fetchReports(true, { poll: true }), SYNC_INTERVAL);
+  _notifTimer = setInterval(fetchNotifications, 60000);
 }
+function stopAutoSync() {
+  if (sheetTimer) clearInterval(sheetTimer);
+  if (_notifTimer) clearInterval(_notifTimer);
+  sheetTimer = _notifTimer = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { stopAutoSync(); return; }
+  fetchReports(true, { poll: true });
+  fetchNotifications();
+  startAutoSync();
+});
 
 let raTeamFilter = null;
 let raSearch     = '';
@@ -4742,10 +4788,40 @@ async function submitReportForm() {
   }
 }
 
+// Loads the Excel library the first time it is needed (once per page visit).
+let _xlsxLoading = null;
+function loadXLSX() {
+  if (typeof XLSX !== 'undefined') return Promise.resolve();
+  if (!_xlsxLoading) {
+    _xlsxLoading = new Promise((resolve, reject) => {
+      const el = document.createElement('script');
+      el.src = 'xlsx.min.js';
+      el.onload = () => resolve();
+      el.onerror = () => { _xlsxLoading = null; el.remove(); reject(new Error('Could not load the Excel library — check your connection and try again')); };
+      document.head.appendChild(el);
+    });
+  }
+  return _xlsxLoading;
+}
+
+// Every function that builds or reads a workbook waits for the library first
+// and then runs unchanged, so buttons and callers need no changes.
+['downloadAllReceivedMonths','downloadEmpModalExcel','exportTableToExcel','exportClientNamesExcel',
+ 'downloadReviewerSamples','downloadChart0Data'].forEach(name => {
+  const fn = window[name];
+  if (typeof fn !== 'function') { console.error('[xlsx] cannot wrap', name); return; }
+  window[name] = function (...args) {
+    if (typeof XLSX !== 'undefined') return fn.apply(this, args);
+    return loadXLSX().then(() => fn.apply(this, args))
+      .catch(e => toast(e.message || 'Could not load the Excel library', 'err'));
+  };
+});
+
 async function handleReportExcelUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
   try {
+    await loadXLSX();
     const parsedRows = parseBinary(new Uint8Array(await file.arrayBuffer()));
     if (!parsedRows.length) {
       toast('No samples found in that file', 'warn');
@@ -4790,6 +4866,7 @@ async function handleBulkEditExcelUpload(event) {
   const file = event.target.files[0];
   if (!file) return;
   try {
+    await loadXLSX();
     const parsedRows = parseBinary(new Uint8Array(await file.arrayBuffer()), mapEditRow);
     if (!parsedRows.length) {
       toast('No samples found in that file', 'warn');
@@ -4895,6 +4972,7 @@ function updateStatsByYear() {
 }
 
 function refreshAll() {
+  _lastRenderDay = todayKey();
   recomputeAutoRepeatIds();
   const ong = rows.filter(r=>getStatus(r)==='Ongoing');
 
@@ -7602,9 +7680,8 @@ document.addEventListener('click', e => {
   upgradeDateFields();
   await fetchReports(false);
 
-  startAutoSync();
   fetchNotifications();
-  setInterval(fetchNotifications, 60000);
+  if (!document.hidden) startAutoSync();
 })();
 </script>
 </body>
