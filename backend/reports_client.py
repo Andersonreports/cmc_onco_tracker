@@ -8,7 +8,7 @@ import threading
 import urllib.error
 import urllib.request
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from env_loader import load_backend_env
@@ -150,14 +150,22 @@ FIELD_MAP = {
     "pri_rev":     "reviewer",
     "remarks":     "remarks",
     "report_release_date": "report_release_date",
+    "received_date": "received_date",
     "history":     "history_writeup",
     "run_text":    "run_number",
     "bioinfo_time": "bioinfo_analysis_time",
 }
 
-_DATE_FIELDS = ("tat", "ana_date", "report_release_date")
+_DATE_FIELDS = ("tat", "ana_date", "report_release_date", "received_date")
 
-_NULLABLE_DATES = ("ana_date", "report_release_date")
+_NULLABLE_DATES = ("ana_date", "report_release_date", "received_date")
+
+# Real DATE columns in IT's database, unlike the text dates above: they are
+# sent as YYYY-MM-DD, which the database can't misread whatever its day/month
+# order setting, and may come back as a UTC timestamp of local midnight.
+_SQL_DATE_FIELDS = ("received_date",)
+
+_LAB_TZ = timezone(timedelta(hours=5, minutes=30))   # India — where the lab's days begin
 
 BOOL_MAP = {
     "is_priority":   "is_priority",
@@ -165,9 +173,11 @@ BOOL_MAP = {
 }
 
 # Kept on this server, not in IT's database, which has no column for them.
-# received_date is when the lab got the sample: what monthly downloads go by.
-_LOCAL_FIELDS = ("final", "couple_id", "received_date")
-_LOCAL_DATE_FIELDS = ("received_date",)
+_LOCAL_FIELDS = ("final", "couple_id")
+# Fields that used to be local and now live in IT's database. A value still
+# only in the local file is shown until the record is next saved, which moves
+# it across (see migrate_received_dates.py to move them all at once).
+_FORMERLY_LOCAL = ("received_date",)
 _ATTRIBUTION_FIELDS = ("last_updated_by", "last_updated_at")
 _OVERLAY_FIELDS = _LOCAL_FIELDS + _ATTRIBUTION_FIELDS
 
@@ -204,6 +214,40 @@ def _date_norm(value) -> str:
 
 _date_in = _date_norm
 _date_out = _date_norm
+
+_ISO_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T")
+
+
+def _sql_date_in(value) -> str:
+    """A DATE column value -> DD-MM-YYYY.
+
+    A timestamp ("2026-12-04T18:30:00.000Z" is midnight 5 Dec in India) is
+    read in the lab's timezone, so a server in a different zone from the
+    database never shifts the date by a day.
+    """
+    s = str(value or "").strip()
+    if _ISO_STAMP.match(s):
+        try:
+            stamp = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            if stamp.tzinfo is not None:
+                stamp = stamp.astimezone(_LAB_TZ)
+            return stamp.strftime("%d-%m-%Y")
+        except ValueError:
+            pass
+    return _date_norm(s)
+
+
+def _sql_date_out(value) -> str | None:
+    """Any incoming date -> YYYY-MM-DD for a DATE column, or None when blank
+    or not a real date (sending one would make IT reject the whole record)."""
+    s = _date_norm(value)
+    if not s:
+        return None
+    try:
+        return datetime.strptime(s, "%d-%m-%Y").strftime("%Y-%m-%d")
+    except ValueError:
+        print(f"[reports_client] not a date, left blank: {value!r}")
+        return None
 
 
 UNASSIGNED_RUN = 9999
@@ -257,8 +301,12 @@ def _to_app(rec: dict) -> dict:
     row: dict = {}
     for app_key, it_key in FIELD_MAP.items():
         val = rec.get(it_key)
-        row[app_key] = _date_in(val) if app_key in _DATE_FIELDS else (
-            "" if val is None else str(val).strip())
+        if app_key in _SQL_DATE_FIELDS:
+            row[app_key] = _sql_date_in(val)
+        elif app_key in _DATE_FIELDS:
+            row[app_key] = _date_in(val)
+        else:
+            row[app_key] = "" if val is None else str(val).strip()
     for app_key, it_key in BOOL_MAP.items():
         row[app_key] = bool(rec.get(it_key))
 
@@ -277,6 +325,9 @@ def _to_app(rec: dict) -> dict:
     local = _overlay_get(row["id"])
     for f in _LOCAL_FIELDS:
         row[f] = local.get(f, "")
+    for f in _FORMERLY_LOCAL:
+        if not row.get(f) and local.get(f):
+            row[f] = _date_norm(local[f])
     for f in _ATTRIBUTION_FIELDS:
         if local.get(f):
             row[f] = local[f]
@@ -303,6 +354,9 @@ def _to_it(row: dict, record_id: str = "") -> dict:
         val = row.get(app_key, "")
         if app_key not in _DATE_FIELDS:
             rec[it_key] = _clean(val)
+            continue
+        if app_key in _SQL_DATE_FIELDS:
+            rec[it_key] = _sql_date_out(val)
             continue
         out = _date_out(val)
         rec[it_key] = (out or None) if app_key in _NULLABLE_DATES else out
@@ -362,8 +416,6 @@ def _overlay_set(key: str, row: dict) -> None:
     if not key:
         return
     entry = {f: str(row.get(f) or "").strip() for f in _OVERLAY_FIELDS}
-    for f in _LOCAL_DATE_FIELDS:
-        entry[f] = _date_norm(entry[f])
     with _overlay_lock:
         data = _overlay_all()
         if any(entry.values()):
