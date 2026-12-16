@@ -5888,6 +5888,21 @@ function receivedMonthGroups() {
   return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]));   // newest month first
 }
 
+// Columns for the monthly download: status sits right after the received date,
+// since the point of the report is "what happened to each sample received".
+const RECEIVED_EXPORT_COLS = ['name','test','gen_id','and_id','client','run_text','received_date','_status','report_release_date','tat','bioinfo_time',
+  'rep_exp','cnv_status','analyst_raw','ana_date','pri_rev','final','remarks','history','is_priority','is_reanalysis',
+  'last_updated_by','last_updated_at'];
+
+const STATUS_ORDER = ['Released','Ongoing','Yet to Start','Re-analysis','Repeat Sample','On Hold','Contaminated','QC Failed','MCC Positive','Non Reportable','Cancelled'];
+
+function statusCounts(list) {
+  const c = {};
+  list.forEach(r => { const s = getStatus(r); c[s] = (c[s] || 0) + 1; });
+  const keys = [...STATUS_ORDER.filter(k => c[k]), ...Object.keys(c).filter(k => !STATUS_ORDER.includes(k))];
+  return keys.map(k => [k, c[k]]);
+}
+
 function sortByReceivedDate(list) {
   return sortRowsByGenId(list, 'asc').sort((a, b) => (parseDate(a.received_date) || 0) - (parseDate(b.received_date) || 0));
 }
@@ -5904,7 +5919,7 @@ function openMonthlyDownloadModal() {
   const dlIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
   document.getElementById('qmodal-body').innerHTML = `
     <div style="padding:14px 22px 20px;overflow-y:auto">
-      <p style="margin:0 0 12px;font-size:12px;color:var(--muted)">Samples grouped by the month in their <strong>Received Date</strong>.</p>
+      <p style="margin:0 0 12px;font-size:12px;color:var(--muted)">Samples grouped by the month in their <strong>Received Date</strong>, with the current status of each.</p>
       ${groups.length ? `
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
         <select class="sel" id="md-year" style="height:34px;flex:1" title="Which months go into the all-months workbook">
@@ -5916,8 +5931,9 @@ function openMonthlyDownloadModal() {
       <div style="border:1px solid var(--pb);border-radius:var(--rs);overflow:hidden">
         ${groups.map(([k, list]) => `
           <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--pb)">
-            <span style="flex:1;font-size:13px;font-weight:600">${esc(receivedMonthName(k))}</span>
-            <span style="font-size:12px;color:var(--muted)">${list.length} sample${list.length !== 1 ? 's' : ''}</span>
+            <span style="flex:1;min-width:0"><span style="display:block;font-size:13px;font-weight:600">${esc(receivedMonthName(k))}</span>
+              <span style="display:block;font-size:11px;color:var(--muted);margin-top:2px">${statusCounts(list).map(([n, v]) => `${esc(n)} ${v}`).join(' · ')}</span></span>
+            <span style="font-size:12px;color:var(--muted);flex-shrink:0">${list.length} sample${list.length !== 1 ? 's' : ''}</span>
             <button class="btn btn-sm btn-out" onclick="downloadReceivedMonth('${k}')" title="Download ${esc(receivedMonthName(k))}">${dlIcon}</button>
           </div>`).join('')}
       </div>` : `<div class="empty" style="padding:20px 0"><div class="ei">${IC.inbox}</div><p>No sample has a received date yet.</p></div>`}
@@ -5937,7 +5953,7 @@ function openBulkReceivedPanelFromModal() {
 function downloadReceivedMonth(key) {
   try {
     const list = rows.filter(r => receivedMonthKey(r) === key);
-    exportTableToExcel(sortByReceivedDate(list), ALL_COLS, `Received_${receivedMonthName(key).replace(' ', '_')}`);
+    exportTableToExcel(sortByReceivedDate(list), RECEIVED_EXPORT_COLS, `Received_${receivedMonthName(key).replace(' ', '_')}`);
   } catch (e) {
     toast('Download failed: ' + e.message, 'err');
     console.error('[downloadReceivedMonth]', e);
@@ -5951,10 +5967,12 @@ function downloadAllReceivedMonths() {
     const groups = receivedMonthGroups().filter(([k]) => !year || k.startsWith(year)).reverse();   // oldest sheet first
     if (!groups.length) { toast('No samples to export', 'warn'); return; }
 
-    const cols = ALL_COLS.filter(c => COL_LABELS[c] && COL_LABELS[c].trim());
+    const cols = RECEIVED_EXPORT_COLS.filter(c => COL_LABELS[c] && COL_LABELS[c].trim());
     const headers = cols.map(c => COL_LABELS[c]);
     const wb = XLSX.utils.book_new();
-    const summary = [['Month', 'Samples']];
+    const statusNames = [...new Set(groups.flatMap(([, list]) => list.map(getStatus)))];
+    statusNames.sort((a, b) => (STATUS_ORDER.indexOf(a) + 1 || 99) - (STATUS_ORDER.indexOf(b) + 1 || 99));
+    const summary = [['Month', 'Samples', ...statusNames]];
     groups.forEach(([k, list]) => {
       const data = [headers, ...sortByReceivedDate(list).map(r => cols.map(c => cellExportValue(r, c)))];
       const ws = XLSX.utils.aoa_to_sheet(data);
@@ -5964,11 +5982,12 @@ function downloadAllReceivedMonths() {
         return { wch: Math.min(max + 2, 40) };
       });
       XLSX.utils.book_append_sheet(wb, ws, receivedMonthName(k).slice(0, 31));
-      summary.push([receivedMonthName(k), list.length]);
+      const sc = Object.fromEntries(statusCounts(list));
+      summary.push([receivedMonthName(k), list.length, ...statusNames.map(n => sc[n] || 0)]);
     });
-    summary.push(['Total', groups.reduce((n, [, list]) => n + list.length, 0)]);
+    summary.push(['Total', ...summary[0].slice(1).map((_, i) => summary.slice(1).reduce((n, row) => n + row[i + 1], 0))]);
     const sws = XLSX.utils.aoa_to_sheet(summary);
-    sws['!cols'] = [{ wch: 20 }, { wch: 10 }];
+    sws['!cols'] = summary[0].map((h, i) => ({ wch: i ? Math.max(10, String(h).length + 2) : 20 }));
     XLSX.utils.book_append_sheet(wb, sws, 'Summary');
     wb.SheetNames.unshift(wb.SheetNames.pop());   // Summary as the first tab
 
