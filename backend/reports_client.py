@@ -164,7 +164,10 @@ BOOL_MAP = {
     "is_reanalysis": "is_re_analysis",
 }
 
-_LOCAL_FIELDS = ("final", "couple_id")
+# Kept on this server, not in IT's database, which has no column for them.
+# received_date is when the lab got the sample: what monthly downloads go by.
+_LOCAL_FIELDS = ("final", "couple_id", "received_date")
+_LOCAL_DATE_FIELDS = ("received_date",)
 _ATTRIBUTION_FIELDS = ("last_updated_by", "last_updated_at")
 _OVERLAY_FIELDS = _LOCAL_FIELDS + _ATTRIBUTION_FIELDS
 
@@ -359,6 +362,8 @@ def _overlay_set(key: str, row: dict) -> None:
     if not key:
         return
     entry = {f: str(row.get(f) or "").strip() for f in _OVERLAY_FIELDS}
+    for f in _LOCAL_DATE_FIELDS:
+        entry[f] = _date_norm(entry[f])
     with _overlay_lock:
         data = _overlay_all()
         if any(entry.values()):
@@ -498,13 +503,13 @@ def bulk_add(reports: list[dict]) -> int:
     return len(reports)
 
 
-_EDIT_FIELDS = ("rep_exp", "tat")
+_EDIT_FIELDS = ("rep_exp", "tat", "received_date")
 
 
 def bulk_edit(rows: list[dict], who: str) -> dict:
     """Day-2 pass: match each row to an already-created sample by Gen ID (or
     Anderson ID when Gen ID doesn't match), updating only the edit fields the
-    row actually carries. Rows with no match are reported back, not silently
+    row actually carries (Repeat Expansion / TAT / Received Date). Rows with no match are reported back, not silently
     dropped, since the sheet may have a typo'd or not-yet-created id.
     """
     if not rows:
@@ -578,6 +583,10 @@ def _patch_many(id: list[str], changes: dict) -> int:
 
 def bulk_reviewer(id: list[str], pri_rev: str, who: str) -> int:
     return _patch_many(id, {"pri_rev": pri_rev, "last_updated_by": who})
+
+
+def bulk_received(id: list[str], received_date: str, who: str) -> int:
+    return _patch_many(id, {"received_date": received_date, "last_updated_by": who})
 
 
 def bulk_apply(id: list[str], changes: dict, who: str) -> int:

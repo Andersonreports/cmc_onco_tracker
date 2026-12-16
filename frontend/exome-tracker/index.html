@@ -182,7 +182,7 @@
     .date-field .date-btn:hover{background:rgba(79,70,229,.10);color:var(--pri)}
     .tat-release-row .date-field{flex:1;min-width:0}
     .rf-item .date-field{max-width:220px}
-    #bulk-release-panel .date-field{max-width:200px}
+    #bulk-release-panel .date-field,#bulk-received-panel .date-field{max-width:200px}
 
     .rel-bar{display:flex;align-items:center;gap:10px;padding-top:20px;margin-bottom:14px}
     .rel-search-wrap{
@@ -1654,6 +1654,7 @@
         <div class="rf-item"><label>Gen ID</label><input type="text" id="rf-gen_id" /></div>
         <div class="rf-item"><label>Anderson ID</label><input type="text" id="rf-and_id" /></div>
         <div class="rf-item"><label>Client</label><input type="text" id="rf-client" /></div>
+        <div class="rf-item"><label>Received Date</label><input type="text" class="date-txt" id="rf-received_date" placeholder="DD-MM-YYYY" inputmode="numeric" onblur="normalizeDateInput(this)" /></div>
         <div class="rf-item"><label>TAT Date</label><input type="text" class="date-txt" id="rf-tat" placeholder="DD-MM-YYYY" inputmode="numeric" onblur="normalizeDateInput(this)" /></div>
         <div class="rf-item"><label>Repeat Expansion</label><input type="text" id="rf-rep_exp" /></div>
         <div class="rf-item">
@@ -1736,7 +1737,7 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Sample
     </button>
     <input type="file" id="bulk-edit-excel-file" accept=".xlsx,.xls" style="display:none" onchange="handleBulkEditExcelUpload(event)" />
-    <button class="btn btn-green" id="bulk-edit-btn" onclick="document.getElementById('bulk-edit-excel-file').click()" title="Update existing samples by Gen ID / Anderson ID — fill in only Repeat Expansion and/or TAT Date">
+    <button class="btn btn-green" id="bulk-edit-btn" onclick="document.getElementById('bulk-edit-excel-file').click()" title="Update existing samples by Gen ID / Anderson ID — fill in Repeat Expansion, TAT Date and/or Received Date">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Update via Excel
     </button>
   </div>
@@ -1779,8 +1780,14 @@
         <button class="btn btn-out btn-sm" id="bulk-release-toggle-btn" onclick="toggleBulkReleasePanel()" style="display:none;gap:6px;height:38px;padding:0 14px;font-weight:600;flex-shrink:0;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 00-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 012-3.95A12.88 12.88 0 0122 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 01-4 2z"/></svg> Release Date
         </button>
+        <button class="btn btn-out btn-sm" id="bulk-received-toggle-btn" onclick="toggleBulkReceivedPanel()" style="display:none;gap:6px;height:38px;padding:0 14px;font-weight:600;flex-shrink:0;" title="Fill in the received date for samples added without one">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg> Received Date
+        </button>
         <button class="btn btn-out btn-sm" id="bulk-assign-toggle-btn" onclick="toggleBulkAssignPanel()" style="display:none;gap:6px;height:38px;padding:0 14px;font-weight:600;flex-shrink:0;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg> Allocate Samples
+        </button>
+        <button class="btn btn-out btn-sm" id="monthly-download-btn" onclick="openMonthlyDownloadModal()" style="display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;font-weight:600;flex-shrink:0;" title="Download samples by the month they were received">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Monthly Download
         </button>
       </div>
 
@@ -1807,6 +1814,29 @@
         </div>
         <div id="bulk-release-caption" style="font-size:11px;color:var(--muted);margin:-6px 0 10px"></div>
         <div id="bulk-release-list" style="max-height:460px;overflow:auto;border:1px solid var(--pb);border-radius:var(--rs)"></div>
+      </div>
+
+      <div id="bulk-received-panel" class="glass" style="display:none;margin-top:12px;padding:18px 20px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+          <div class="rel-search-wrap" style="flex:0 1 340px;min-width:220px" onclick="this.querySelector('input').focus()">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input type="text" id="bulk-received-search" placeholder="Search samples..." oninput="renderBulkReceivedList()" style="font-size:13px" />
+          </div>
+          <select id="bulk-received-run-filter" class="sel" onchange="renderBulkReceivedList()" title="Samples of one run usually arrive together" style="height:42px;max-width:200px;flex-shrink:0">
+            <option value="">All Runs</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--muted);flex-shrink:0;white-space:nowrap">
+            <input type="checkbox" id="bulk-received-include-filled" onchange="populateBulkReceivedRunFilter();renderBulkReceivedList()" style="width:15px;height:15px;cursor:pointer" />
+            Include samples that already have a received date
+          </label>
+          <span id="bulk-received-selected-count" style="font-size:12px;color:var(--muted);font-weight:600;flex-shrink:0">0 selected</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+          <input type="text" class="date-txt sel" id="bulk-received-date" placeholder="DD-MM-YYYY" inputmode="numeric" onblur="normalizeDateInput(this)" title="Received date (DD-MM-YYYY)" style="flex-shrink:0" />
+          <button class="btn btn-green btn-sm" onclick="submitBulkReceived()" style="flex-shrink:0">Apply to Selected</button>
+        </div>
+        <div id="bulk-received-caption" style="font-size:11px;color:var(--muted);margin:-6px 0 10px"></div>
+        <div id="bulk-received-list" style="max-height:460px;overflow:auto;border:1px solid var(--pb);border-radius:var(--rs)"></div>
       </div>
 
       <div id="bulk-assign-panel" class="glass" style="display:none;margin-top:12px;padding:18px 20px">
@@ -2550,6 +2580,9 @@ const COL_MAP = {
   report_release_date:  ['report release date','release date','released on','report_release_date'],
   history:   ['history writeup','history','writeup'],
   couple_id: ['couple id','couple_id','couple no','couple number','couple tag','couple'],
+  // "Recieved" is a common misspelling on lab sheets, so it is matched too.
+  received_date: ['received date','sample received date','sample received on','received on','date received',
+                  'date of receipt','receipt date','recieved date','sample recieved date','recieved on','received_date'],
 };
 
 // The tracker's own continuous Run-N numbering is always just "Run-<n>",
@@ -2651,6 +2684,7 @@ function mapRow(raw) {
     history:      get(COL_MAP.history),
     bioinfo_time: get(COL_MAP.bioinfo_time),
     couple_id:    get(COL_MAP.couple_id),
+    received_date: toApiDate(fmtDate(get(COL_MAP.received_date))),
     is_reanalysis: yes(get(COL_MAP.reanalysis)),
     run_number:   extractRunNumber(runTxt) || raw._run_num || DEFAULT_RUN_NUMBER,
     run_text:     runTxt,
@@ -2665,8 +2699,9 @@ function mapRow(raw) {
 // plus whichever of Repeat Expansion / TAT came back — a blank cell must stay
 // "" (not fmtDate's "—" placeholder) so the backend knows to leave it alone.
 function mapEditRow(raw) {
-  const keys = Object.keys(raw).map(k => k.toLowerCase().trim());
+  const keys = Object.keys(raw).map(k => headerKey(k));
   function get(aliases) {
+    aliases = aliases.map(headerKey);
     for (const a of aliases) {
       const i = keys.indexOf(a);
       if (i !== -1) return String(Object.values(raw)[i] ?? '').trim();
@@ -2678,11 +2713,13 @@ function mapEditRow(raw) {
     return '';
   }
   const tatRaw = get(COL_MAP.tat);
+  const recRaw = get(COL_MAP.received_date);
   return {
     gen_id:  get(COL_MAP.gen_id),
     and_id:  get(COL_MAP.and_id),
     rep_exp: get(COL_MAP.rep_exp),
     tat:     tatRaw ? fmtDate(tatRaw) : '',
+    received_date: recRaw && !isBlankMark(recRaw) ? toApiDate(fmtDate(recRaw)) : '',
   };
 }
 
@@ -3201,6 +3238,7 @@ function toggleBulkReleasePanel() {
   panel.style.display = opening ? 'block' : 'none';
   if (opening) {
     document.getElementById('bulk-assign-panel').style.display = 'none';   // one panel at a time
+    document.getElementById('bulk-received-panel').style.display = 'none';
     _bulkReleaseSelected = new Set();
     document.getElementById('bulk-release-date').value = '';
     document.getElementById('bulk-remark-text').value = '';
@@ -3265,7 +3303,7 @@ function renderBulkReleaseList() {
     <thead><tr>
       <th class="ba-check"><input type="checkbox" id="bulk-release-select-all" onchange="toggleBulkReleaseSelectAll(this)" title="Select all shown" /></th>
       <th>Sample Name</th><th>Test</th><th>Gen. ID</th><th>And. ID</th>
-      <th>Client</th><th>Run</th><th>Reviewer</th><th>TAT</th><th>Overdue</th><th>Remark</th>
+      <th>Client</th><th>Run</th><th>Received</th><th>Reviewer</th><th>TAT</th><th>Overdue</th><th>Remark</th>
     </tr></thead>
     <tbody>${data.map(r => {
       const label = r.diff < 0 ? `${Math.abs(r.diff)}d overdue` : (r.diff === 0 ? 'TODAY' : `${r.diff}d left`);
@@ -3281,6 +3319,7 @@ function renderBulkReleaseList() {
         <td class="ba-mono"${r.and_id ? ` data-tip="${esc(r.and_id)}"` : ''}>${r.and_id ? esc(r.and_id) : '—'}</td>
         ${cell(r.client, 'ba-client')}
         ${cell(formatRunText(r.run_text), 'ba-run')}
+        <td class="ba-tat">${fmtDate(r.received_date)}</td>
         <td><span class="ti-owner ${reviewer ? '' : 'ti-unassigned'}">${reviewer ? esc(reviewer) : 'Unassigned'}</span></td>
         <td class="ba-tat">${fmtDate(r.tat)}</td>
         <td><span class="od-pill ${pillCls}">${label}</span></td>
@@ -3373,6 +3412,166 @@ async function submitBulkApply() {
   }
 }
 
+// Received Date panel — back-fills the day the lab got samples that were added
+// before the received date was captured (new uploads carry it from the sheet).
+let _bulkReceivedSelected = new Set();
+
+function hasReceivedDate(r) {
+  return !!parseDate(r.received_date);
+}
+
+function getBulkReceivedCandidates() {
+  const includeFilled = !!document.getElementById('bulk-received-include-filled')?.checked;
+  return sortRowsByGenId(rows.filter(r => includeFilled || !hasReceivedDate(r)), 'desc');
+}
+
+function toggleBulkReceivedPanel() {
+  const panel = document.getElementById('bulk-received-panel');
+  const opening = panel.style.display === 'none';
+  panel.style.display = opening ? 'block' : 'none';
+  if (opening) {
+    document.getElementById('bulk-release-panel').style.display = 'none';   // one panel at a time
+    document.getElementById('bulk-assign-panel').style.display = 'none';
+    _bulkReceivedSelected = new Set();
+    document.getElementById('bulk-received-date').value = '';
+    document.getElementById('bulk-received-search').value = '';
+    document.getElementById('bulk-received-run-filter').value = '';
+    document.getElementById('bulk-received-include-filled').checked = false;
+    populateBulkReceivedRunFilter();
+    renderBulkReceivedList();
+  }
+}
+
+function populateBulkReceivedRunFilter() {
+  const sel = document.getElementById('bulk-received-run-filter');
+  if (!sel) return;
+  const keep = sel.value;
+  const runs = [...new Set(getBulkReceivedCandidates().map(r => r.run_text).filter(Boolean))]
+    .sort((a, b) => (extractRunNumber(b) || 0) - (extractRunNumber(a) || 0));
+  sel.innerHTML = '<option value="">All Runs</option>' +
+    runs.map(r => `<option value="${esc(r)}">${esc(formatRunText(r))}</option>`).join('');
+  sel.value = runs.includes(keep) ? keep : '';
+}
+
+function getFilteredBulkReceived() {
+  const q = (document.getElementById('bulk-received-search')?.value || '').toLowerCase().trim();
+  const runVal = document.getElementById('bulk-received-run-filter')?.value || '';
+  let data = getBulkReceivedCandidates().filter(r => !runVal || r.run_text === runVal);
+  if (q) data = data.filter(r =>
+    (r.name||'').toLowerCase().includes(q) ||
+    (r.test||'').toLowerCase().includes(q) ||
+    (r.gen_id||'').toLowerCase().includes(q) ||
+    (r.and_id||'').toLowerCase().includes(q) ||
+    (r.client||'').toLowerCase().includes(q) ||
+    (r.run_text||'').toLowerCase().includes(q)
+  );
+  return data;
+}
+
+function renderBulkReceivedList() {
+  const all = getBulkReceivedCandidates();
+  const data = getFilteredBulkReceived();
+  // Drop selections that the current filter no longer offers, so Apply never
+  // touches a sample the user can't see.
+  const shownIds = new Set(data.map(r => String(r.id)));
+  _bulkReceivedSelected = new Set([..._bulkReceivedSelected].filter(id => shownIds.has(id)));
+
+  const el = document.getElementById('bulk-received-list');
+  el.innerHTML = data.length ? `<table class="ba-table">
+    <thead><tr>
+      <th class="ba-check"><input type="checkbox" id="bulk-received-select-all" onchange="toggleBulkReceivedSelectAll(this)" title="Select all shown" /></th>
+      <th>Sample Name</th><th>Test</th><th>Gen. ID</th><th>And. ID</th>
+      <th>Client</th><th>Run</th><th>Received</th><th>TAT</th><th>Status</th>
+    </tr></thead>
+    <tbody>${data.map(r => {
+      const checked = _bulkReceivedSelected.has(String(r.id)) ? 'checked' : '';
+      const cell = (v, cls) => `<td class="${cls || ''}"${v ? ` data-tip="${esc(v)}"` : ''}>${v ? esc(v) : '—'}</td>`;
+      return `<tr class="${priorityRowClass(r)}"${rowEditAttrs(r)}>
+        <td class="ba-check" onclick="event.stopPropagation()"><input type="checkbox" data-id="${esc(r.id)}" ${checked} onchange="onBulkReceivedCheck(this)" /></td>
+        <td class="ba-name"${r.name ? ` data-tip="${esc(r.name)}${coupleTitleSuffix(r)}"` : ''}>${priorityIconHtml(r)}${coupleGenderIcon(r)}${r.name ? nameTextHtml(r, esc(r.name)) : '—'}</td>
+        ${cell(r.test, 'ba-test')}
+        <td class="ba-mono"${r.gen_id ? ` data-tip="${esc(r.gen_id)}"` : ''}>${r.gen_id ? esc(r.gen_id) : '—'}</td>
+        <td class="ba-mono"${r.and_id ? ` data-tip="${esc(r.and_id)}"` : ''}>${r.and_id ? esc(r.and_id) : '—'}</td>
+        ${cell(r.client, 'ba-client')}
+        ${cell(formatRunText(r.run_text), 'ba-run')}
+        <td class="ba-tat">${fmtDate(r.received_date)}</td>
+        <td class="ba-tat">${fmtDate(r.tat)}</td>
+        <td>${badgeHtml(getStatus(r))}</td>
+      </tr>`;
+    }).join('')}</tbody></table>`
+    : `<div class="empty" style="padding:16px 0;font-size:13px">${all.length ? 'No matches' : 'Every sample has a received date'}</div>`;
+
+  const caption = document.getElementById('bulk-received-caption');
+  if (caption) {
+    const missing = rows.filter(r => !hasReceivedDate(r)).length;
+    caption.textContent = data.length !== all.length
+      ? `${data.length} of ${all.length} match this filter · ${missing} sample${missing !== 1 ? 's' : ''} without a received date`
+      : `${missing} sample${missing !== 1 ? 's' : ''} without a received date — pick a run, select its samples and apply the date they arrived`;
+  }
+
+  upgradeDateFields(document.getElementById('bulk-received-panel'));
+  syncBulkReceivedSelectAll();
+  updateBulkReceivedCount();
+}
+
+function onBulkReceivedCheck(checkbox) {
+  const id = checkbox.dataset.id;
+  if (checkbox.checked) _bulkReceivedSelected.add(id);
+  else _bulkReceivedSelected.delete(id);
+  syncBulkReceivedSelectAll();
+  updateBulkReceivedCount();
+}
+
+function toggleBulkReceivedSelectAll(box) {
+  document.querySelectorAll('#bulk-received-list input[type="checkbox"][data-id]').forEach(cb => {
+    cb.checked = box.checked;
+    if (box.checked) _bulkReceivedSelected.add(cb.dataset.id);
+    else _bulkReceivedSelected.delete(cb.dataset.id);
+  });
+  updateBulkReceivedCount();
+}
+
+function syncBulkReceivedSelectAll() {
+  const box = document.getElementById('bulk-received-select-all');
+  if (!box) return;
+  const shown = [...document.querySelectorAll('#bulk-received-list input[type="checkbox"][data-id]')];
+  box.checked = shown.length > 0 && shown.every(cb => cb.checked);
+}
+
+function updateBulkReceivedCount() {
+  const label = document.getElementById('bulk-received-selected-count');
+  if (label) label.textContent = `${_bulkReceivedSelected.size} selected`;
+}
+
+async function submitBulkReceived() {
+  if (_bulkReceivedSelected.size === 0) { toast('Select at least one sample', 'warn'); return; }
+  const dateVal = toApiDate(document.getElementById('bulk-received-date').value.trim());
+  if (!dateVal) { toast('Enter the received date (DD-MM-YYYY)', 'warn'); return; }
+  const picked = parseDate(dateVal);
+  if (picked && picked > new Date()) { toast('The received date is in the future — check the date', 'warn'); return; }
+
+  try {
+    const resp = await fetch('api/reports/bulk-received', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ id: [..._bulkReceivedSelected], received_date: dateVal }),
+    });
+    if (!resp.ok) throw await apiError(resp);
+    const result = await resp.json();
+
+    _bulkReceivedSelected = new Set();
+    document.getElementById('bulk-received-date').value = '';
+    await fetchReports(true);
+    refreshAllSamplesModalIfOpen();
+    populateBulkReceivedRunFilter();
+    renderBulkReceivedList();
+    toast(`Received date set on ${result.count} sample${result.count !== 1 ? 's' : ''}`);
+  } catch (e) {
+    toast('Failed to apply: ' + e.message, 'err');
+  }
+}
+
 let _bulkAssignSelected = new Set();
 
 function getBulkAssignCandidates() {
@@ -3418,6 +3617,7 @@ function toggleBulkAssignPanel() {
   panel.style.display = opening ? 'block' : 'none';
   if (opening) {
     document.getElementById('bulk-release-panel').style.display = 'none';   // one panel at a time
+    document.getElementById('bulk-received-panel').style.display = 'none';
     _bulkAssignSelected = new Set();
     document.getElementById('bulk-assign-reviewer').value = '';
     document.getElementById('bulk-assign-search').value = '';
@@ -3484,7 +3684,7 @@ function renderBulkAssignList() {
     <thead><tr>
       <th class="ba-check"></th>
       <th>Sample Name</th><th>Test</th><th>Gen. ID</th><th>And. ID</th>
-      <th>Client</th><th>Run</th><th>TAT</th><th>Reviewer</th>
+      <th>Client</th><th>Run</th><th>Received</th><th>TAT</th><th>Reviewer</th>
     </tr></thead>
     <tbody>${data.map(r => {
       const reviewer = normalizeAnalystName(r.pri_rev);
@@ -3502,6 +3702,7 @@ function renderBulkAssignList() {
         <td class="ba-mono"${r.and_id ? ` data-tip="${esc(r.and_id)}"` : ''}>${r.and_id ? esc(r.and_id) : '—'}</td>
         ${cell(r.client, 'ba-client')}
         ${cell(formatRunText(r.run_text), 'ba-run')}
+        <td class="ba-tat">${fmtDate(r.received_date)}</td>
         <td class="ba-tat">${fmtDate(r.tat)}</td>
         ${ownerCell}
       </tr>`;
@@ -4113,7 +4314,7 @@ function startAutoSync() {
 let raTeamFilter = null;
 let raSearch     = '';
 
-const REANALYSIS_COLS = ['name','test','gen_id','and_id','client','tat','ana_date','report_release_date','pri_rev','remarks'];
+const REANALYSIS_COLS = ['name','test','gen_id','and_id','client','received_date','tat','ana_date','report_release_date','pri_rev','remarks'];
 
 function getReanalysisRows() {
   return applySelfFilter(rows).filter(r => r.is_reanalysis);
@@ -4157,7 +4358,7 @@ function getOverdueReanalysisRows(rrows) {
   }).filter(Boolean).sort((a, b) => b._overdue_days - a._overdue_days);
 }
 
-const RA_OVERDUE_COLS = ['name', 'client', 'pri_rev', 'tat', '_overdue_days', 'remarks'];
+const RA_OVERDUE_COLS = ['name', 'client', 'pri_rev', 'received_date', 'tat', '_overdue_days', 'remarks'];
 
 function buildReanalysisOverdueHtml(data) {
   if (!data.length) {
@@ -4168,7 +4369,7 @@ function buildReanalysisOverdueHtml(data) {
     const v = r[c] || '';
     const cls = getColClass(c);
     if (c === 'name') return `<td class="${cls} col-name" data-col="${c}" title="${esc(v)}">${esc(v) || '—'}</td>`;
-    if (c === 'tat') return `<td class="${cls} muted-val" data-col="${c}">${fmtDate(v)}</td>`;
+    if (c === 'tat' || c === 'received_date') return `<td class="${cls} muted-val" data-col="${c}">${fmtDate(v)}</td>`;
     if (c === 'pri_rev') return `<td class="${cls}" data-col="${c}">${v ? `<span class="analyst-pill">${IC.user} ${esc(v)}</span>` : '<span class="muted-val">—</span>'}</td>`;
     if (c === '_overdue_days') return `<td class="${cls}" data-col="${c}"><span style="background:rgba(239,68,68,.15);color:#b91c1c;padding:2px 8px;border-radius:6px;font-weight:600;font-size:12px">${r._overdue_days}d</span></td>`;
     return `<td class="${cls}" data-col="${c}" title="${esc(v)}">${esc(v) || '—'}</td>`;
@@ -4351,6 +4552,7 @@ function applyRolePermissions() {
   const bulkEditBtn = document.getElementById('bulk-edit-btn');
   const bulkReleaseBtn = document.getElementById('bulk-release-toggle-btn');
   const bulkAssignBtn = document.getElementById('bulk-assign-toggle-btn');
+  const bulkReceivedBtn = document.getElementById('bulk-received-toggle-btn');
   // Adding samples belongs to the Primary team, allocation and release to the lead.
   if (addBtn) {
     const leadOnly = currentUser && currentUser.role === 'lead';
@@ -4361,13 +4563,14 @@ function applyRolePermissions() {
   if (bulkEditBtn) bulkEditBtn.style.display = canUploadReports() ? '' : 'none';
   if (bulkReleaseBtn) bulkReleaseBtn.style.display = canEdit ? '' : 'none';
   if (bulkAssignBtn) bulkAssignBtn.style.display = canEdit ? '' : 'none';
+  if (bulkReceivedBtn) bulkReceivedBtn.style.display = canEdit || canUploadReports() ? '' : 'none';
 
   const label = document.getElementById('user-pill-label');
   if (label && currentUser) label.textContent = `${currentUser.username} · ${currentUser.role}`;
 }
 
 const REPORT_FORM_FIELDS = [
-  'name','test','gen_id','and_id','client','tat','rep_exp','cnv_status','analyst_raw',
+  'name','test','gen_id','and_id','client','received_date','tat','rep_exp','cnv_status','analyst_raw',
   'ana_date','pri_rev','final','couple_id','report_release_date','run_text','remarks','history',
 ];
 // run_number is parsed from the run label for sorting; a run with no number sorts last.
@@ -4462,7 +4665,7 @@ function openReportModal(row) {
       el.innerHTML = clinicalReviewerOptions(row?.final || '');
     } else if (f === 'cnv_status') {
       el.innerHTML = cnvStatusOptions(row?.cnv_status || '');
-    } else if (f === 'tat' || f === 'ana_date' || f === 'report_release_date') {
+    } else if (f === 'tat' || f === 'ana_date' || f === 'report_release_date' || f === 'received_date') {
       el.value = row ? formatInputDate(row[f] || '') : '';
     } else {
       el.value = row ? (row[f] || '') : '';
@@ -4508,6 +4711,7 @@ async function submitReportForm() {
   payload.tat = toApiDate(payload.tat);
   payload.ana_date = toApiDate(payload.ana_date);
   payload.report_release_date = toApiDate(payload.report_release_date);
+  payload.received_date = toApiDate(payload.received_date);
   payload.test = normalizeTestName(payload.test);
   const assignDateMatch = payload.analyst_raw.match(/\(([^)]+)\)/);
   payload.assign_date = assignDateMatch ? assignDateMatch[1].trim() : '';
@@ -4745,6 +4949,10 @@ function refreshAll() {
   if (document.getElementById('bulk-assign-panel')?.style.display === 'block') {
     populateBulkAssignReviewers();
     renderBulkAssignList();
+  }
+  if (document.getElementById('bulk-received-panel')?.style.display === 'block') {
+    populateBulkReceivedRunFilter();
+    renderBulkReceivedList();
   }
 
   upgradeDateFields();
@@ -5281,14 +5489,14 @@ async function saveTeamDraft() {
 }
 
 const MODAL_COLS = {
-  assigned: ['name','test','gen_id','and_id','run_text','client','tat','rep_exp','cnv_status','ana_date'],
+  assigned: ['name','test','gen_id','and_id','run_text','client','received_date','tat','rep_exp','cnv_status','ana_date'],
 };
 
 function getColClass(c) {
   const classMap = {
     'name':'col-w-name','client':'col-w-client','test':'col-w-test',
     'gen_id':'col-w-id','and_id':'col-w-id','run_text':'col-w-run',
-    'tat':'col-w-tat','report_release_date':'col-w-date','ana_date':'col-w-date','assign_date':'col-w-date',
+    'tat':'col-w-tat','report_release_date':'col-w-date','received_date':'col-w-date','ana_date':'col-w-date','assign_date':'col-w-date',
     '_status':'col-w-status','_rel':'col-w-date',
     'analyst':'col-w-analyst','analyst_txt':'col-w-analyst','pri_rev':'col-w-analyst',
     'analyst_raw':'col-w-analyst','final':'col-w-analyst','last_updated_by':'col-w-analyst',
@@ -5345,7 +5553,7 @@ function buildModalTable(data, cols, applyStatusColors = false) {
     if (c==='analyst') return `<td class="${cls}" data-col="${c}">${v?`<span class="analyst-pill">${IC.user} ${esc(v)}</span>`:`<span class="muted-val">—</span>`}</td>`;
     if (c==='assign_date') return `<td class="${cls} col-date" data-col="${c}">${v?fmtDate(v):'<span class="muted-val">—</span>'}</td>`;
     if (c==='report_release_date') return `<td class="${cls} col-date" data-col="${c}">${fmtRelDate(v, r)}</td>`;
-    if (c==='ana_date') return `<td class="${cls} col-date" data-col="${c}">${fmtDate(v)}</td>`;
+    if (c==='ana_date'||c==='received_date') return `<td class="${cls} col-date" data-col="${c}">${fmtDate(v)}</td>`;
     if (c==='tat') return `<td class="${cls} muted-val" data-col="${c}">${fmtDate(v)}</td>`;
     if (c==='_status') { const st=getStatus(r); return `<td class="${cls}" data-col="${c}">${badgeHtml(st)}</td>`; }
     if (c==='_rel') { const st=getStatus(r); return `<td class="${cls} col-date" data-col="${c}">${st==='Released'?fmtRelDate(r.report_release_date,r):'<span class="muted-val">—</span>'}</td>`; }
@@ -5361,7 +5569,7 @@ function buildModalTable(data, cols, applyStatusColors = false) {
 }
 
 const ALL_COLS = [
-  'name','test','gen_id','and_id','client','run_text','tat','bioinfo_time',
+  'name','test','gen_id','and_id','client','run_text','received_date','tat','bioinfo_time',
   'rep_exp','cnv_status','analyst_raw','ana_date','pri_rev','final',
   '_status','remarks','report_release_date','history','is_priority','is_reanalysis',
   'last_updated_by','last_updated_at',
@@ -5385,6 +5593,8 @@ function openAllSamplesModal(defaultStatus) {
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const tatMonths = [...new Set(_allModalData.map(r=>{ const d=parseDate(r.tat); return d?d.getMonth()+1:null; }).filter(Boolean))].sort((a,b)=>a-b);
   const tatYears = [...new Set(_allModalData.map(r=>{ const d=parseDate(r.tat); return d?d.getFullYear():null; }).filter(Boolean))].sort((a,b)=>b-a);
+  const recMonths = [...new Set(_allModalData.map(r=>{ const d=parseDate(r.received_date); return d?d.getMonth()+1:null; }).filter(Boolean))].sort((a,b)=>a-b);
+  const recYears = [...new Set(_allModalData.map(r=>{ const d=parseDate(r.received_date); return d?d.getFullYear():null; }).filter(Boolean))].sort((a,b)=>b-a);
 
   const filterHtml = `
     <div style="padding:12px 22px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
@@ -5420,6 +5630,8 @@ function openAllSamplesModal(defaultStatus) {
         <div class="rel-panel-item"><label>Reviewer</label><select class="sel" id="all-f-reviewer" onchange="filterAllSamples()">${'<option value="">All Reviewers</option>'+reviewers.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select></div>
         <div class="rel-panel-item"><label>TAT Month</label><select class="sel" id="all-f-month" onchange="filterAllSamples()">${'<option value="">All Months</option>'+tatMonths.map(m=>`<option value="${m}">${MONTHS[m-1]}</option>`).join('')}</select></div>
         <div class="rel-panel-item"><label>TAT Year</label><select class="sel" id="all-f-year" onchange="filterAllSamples()">${'<option value="">All Years</option>'+tatYears.map(y=>`<option value="${y}">${y}</option>`).join('')}</select></div>
+        <div class="rel-panel-item"><label>Received Month</label><select class="sel" id="all-f-rec-month" onchange="filterAllSamples()">${'<option value="">All Months</option>'+recMonths.map(m=>`<option value="${m}">${MONTHS[m-1]}</option>`).join('')}</select></div>
+        <div class="rel-panel-item"><label>Received Year</label><select class="sel" id="all-f-rec-year" onchange="filterAllSamples()">${'<option value="">All Years</option>'+recYears.map(y=>`<option value="${y}">${y}</option>`).join('')}</select></div>
         <div class="rel-panel-item"><label>Re-analysis</label><select class="sel" id="all-f-reanalysis" onchange="filterAllSamples()">
           <option value="">All Samples</option>
           <option value="yes">Re-analysis only</option>
@@ -5455,6 +5667,8 @@ function filterAllSamples() {
   const month   = document.getElementById('all-f-month')?.value||'';
   const year    = document.getElementById('all-f-year')?.value||'';
   const reanaly = document.getElementById('all-f-reanalysis')?.value||'';
+  const recMonth = document.getElementById('all-f-rec-month')?.value||'';
+  const recYear  = document.getElementById('all-f-rec-year')?.value||'';
 
   let data = _allModalData;
   if (reanaly) data = data.filter(r => !!r.is_reanalysis === (reanaly === 'yes'));
@@ -5466,6 +5680,8 @@ function filterAllSamples() {
   if (reviewer) data = data.filter(r=>extractAnalysts(r.pri_rev).includes(reviewer));
   if (month)   data = data.filter(r=>{ const d=parseDate(r.tat); return d&&String(d.getMonth()+1)===month; });
   if (year)    data = data.filter(r=>{ const d=parseDate(r.tat); return d&&String(d.getFullYear())===year; });
+  if (recMonth) data = data.filter(r=>{ const d=parseDate(r.received_date); return d&&String(d.getMonth()+1)===recMonth; });
+  if (recYear)  data = data.filter(r=>{ const d=parseDate(r.received_date); return d&&String(d.getFullYear())===recYear; });
   if (q)       data = data.filter(r=>
     (r.name||'').toLowerCase().includes(q)||(r.test||'').toLowerCase().includes(q)||
     (r.gen_id||'').toLowerCase().includes(q)||(r.and_id||'').toLowerCase().includes(q)||
@@ -5492,6 +5708,8 @@ function downloadAllSamplesExcel() {
       document.getElementById('all-f-reviewer')?.value,
       monthLabel(document.getElementById('all-f-month')?.value),
       document.getElementById('all-f-year')?.value,
+      document.getElementById('all-f-rec-month')?.value ? 'Received_' + monthLabel(document.getElementById('all-f-rec-month').value) : '',
+      document.getElementById('all-f-rec-year')?.value ? 'Received_' + document.getElementById('all-f-rec-year').value : '',
     ]);
     exportTableToExcel(_allModalFiltered, ALL_COLS, `All_Samples${suffix}`);
   } catch(e) {
@@ -5501,14 +5719,14 @@ function downloadAllSamplesExcel() {
 }
 
 function clearAllSamplesFilters() {
-  ['all-f-test','all-f-run','all-f-status','all-f-client','all-f-cnv','all-f-reviewer','all-f-month','all-f-year','all-f-reanalysis'].forEach(id => {
+  ['all-f-test','all-f-run','all-f-status','all-f-client','all-f-cnv','all-f-reviewer','all-f-month','all-f-year','all-f-rec-month','all-f-rec-year','all-f-reanalysis'].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
   const q = document.getElementById('all-q'); if (q) q.value = '';
   filterAllSamples();
 }
 
-const GLOBAL_SEARCH_COLS = ['name','test','run_text','gen_id','and_id','client','pri_rev','_status','tat','report_release_date'];
+const GLOBAL_SEARCH_COLS = ['name','test','run_text','gen_id','and_id','client','pri_rev','_status','received_date','tat','report_release_date'];
 function performGlobalSearch() {
   const input = document.getElementById('global-search');
   const resultsEl = document.getElementById('global-search-results');
@@ -5546,7 +5764,7 @@ function performGlobalSearch() {
       if (c==='run_text') return `<td class="${cls}" style="padding:10px 14px;border-right:1px solid var(--pb)" title="${esc(v)}">${v?esc(formatRunText(v)):'—'}</td>`;
       if (c==='gen_id'||c==='and_id') return `<td class="${cls}" style="padding:10px 14px;border-right:1px solid var(--pb)" title="${esc(v)}"><span class="col-mono">${esc(v)||'—'}</span></td>`;
       if (c==='_status') { const st=getStatus(r); return `<td class="${cls}" style="padding:10px 14px;border-right:1px solid var(--pb)">${badgeHtml(st)}</td>`; }
-      if (c==='tat') return `<td class="${cls} muted-val" style="padding:10px 14px;border-right:1px solid var(--pb)" data-col="${c}">${fmtDate(v)}</td>`;
+      if (c==='tat'||c==='received_date') return `<td class="${cls} muted-val" style="padding:10px 14px;border-right:1px solid var(--pb)" data-col="${c}">${fmtDate(v)}</td>`;
       if (c==='report_release_date') return `<td class="${cls} col-date" style="padding:10px 14px">${fmtRelDate(v, r)}</td>`;
       return `<td class="${cls}" style="padding:10px 14px;border-right:1px solid var(--pb)" title="${esc(v)}">${esc(v)||'—'}</td>`;
     }).join('')}</tr>`).join('');
@@ -5565,6 +5783,125 @@ document.addEventListener('click', (e) => {
     document.getElementById('global-search-results').style.display = 'none';
   }
 });
+
+// Monthly Download — samples grouped by the month they were received (from
+// the Received Date column), one month at a time or every month in one
+// workbook with a sheet per month.
+const MONTHS_LONG = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+function receivedMonthKey(r) {
+  const d = parseDate(r.received_date);
+  return d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}` : '';
+}
+
+function receivedMonthName(key) {
+  const [y, m] = key.split('-');
+  return `${MONTHS_LONG[parseInt(m, 10) - 1]} ${y}`;
+}
+
+function receivedMonthGroups() {
+  const groups = new Map();
+  rows.forEach(r => {
+    const k = receivedMonthKey(r);
+    if (!k) return;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  });
+  return [...groups.entries()].sort((a, b) => b[0].localeCompare(a[0]));   // newest month first
+}
+
+function sortByReceivedDate(list) {
+  return sortRowsByGenId(list, 'asc').sort((a, b) => (parseDate(a.received_date) || 0) - (parseDate(b.received_date) || 0));
+}
+
+function openMonthlyDownloadModal() {
+  const groups = receivedMonthGroups();
+  const missing = rows.filter(r => !receivedMonthKey(r)).length;
+  const years = [...new Set(groups.map(([k]) => k.slice(0, 4)))];
+  const canFill = canEditReports() || canUploadReports();
+
+  document.getElementById('qmodal').classList.add('qmodal-compact');
+  document.getElementById('qmodal-title').textContent = 'Monthly Download';
+  document.getElementById('qmodal-count').textContent = '';
+  const dlIcon = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+  document.getElementById('qmodal-body').innerHTML = `
+    <div style="padding:14px 22px 20px;overflow-y:auto">
+      <p style="margin:0 0 12px;font-size:12px;color:var(--muted)">Samples grouped by the month in their <strong>Received Date</strong>.</p>
+      ${groups.length ? `
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px">
+        <select class="sel" id="md-year" style="height:34px;flex:1" title="Which months go into the all-months workbook">
+          <option value="">All years</option>
+          ${years.map(y => `<option value="${y}">${y}</option>`).join('')}
+        </select>
+        <button class="btn btn-sm btn-pri" onclick="downloadAllReceivedMonths()" title="One workbook, one sheet per month" style="flex-shrink:0">${dlIcon} All months</button>
+      </div>
+      <div style="border:1px solid var(--pb);border-radius:var(--rs);overflow:hidden">
+        ${groups.map(([k, list]) => `
+          <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--pb)">
+            <span style="flex:1;font-size:13px;font-weight:600">${esc(receivedMonthName(k))}</span>
+            <span style="font-size:12px;color:var(--muted)">${list.length} sample${list.length !== 1 ? 's' : ''}</span>
+            <button class="btn btn-sm btn-out" onclick="downloadReceivedMonth('${k}')" title="Download ${esc(receivedMonthName(k))}">${dlIcon}</button>
+          </div>`).join('')}
+      </div>` : `<div class="empty" style="padding:20px 0"><div class="ei">${IC.inbox}</div><p>No sample has a received date yet.</p></div>`}
+      ${missing ? `<p style="margin:12px 0 0;font-size:12px;color:var(--muted)">${missing} sample${missing !== 1 ? 's have' : ' has'} no received date and ${missing !== 1 ? 'are' : 'is'} left out.${canFill ? ` <a href="#" onclick="closeQModal(null);openBulkReceivedPanelFromModal();return false" style="color:var(--pri);font-weight:600">Fill them in</a>` : ''}</p>` : ''}
+    </div>`;
+  document.getElementById('qmodal-backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function openBulkReceivedPanelFromModal() {
+  if (document.querySelector('.page.active')?.id !== 'page-dashboard') switchTab('dashboard', document.getElementById('t-dash'));
+  const panel = document.getElementById('bulk-received-panel');
+  if (panel && panel.style.display !== 'block') toggleBulkReceivedPanel();
+  panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function downloadReceivedMonth(key) {
+  try {
+    const list = rows.filter(r => receivedMonthKey(r) === key);
+    exportTableToExcel(sortByReceivedDate(list), ALL_COLS, `Received_${receivedMonthName(key).replace(' ', '_')}`);
+  } catch (e) {
+    toast('Download failed: ' + e.message, 'err');
+    console.error('[downloadReceivedMonth]', e);
+  }
+}
+
+function downloadAllReceivedMonths() {
+  try {
+    if (typeof XLSX === 'undefined') { toast('SheetJS not loaded — refresh the page', 'err'); return; }
+    const year = document.getElementById('md-year')?.value || '';
+    const groups = receivedMonthGroups().filter(([k]) => !year || k.startsWith(year)).reverse();   // oldest sheet first
+    if (!groups.length) { toast('No samples to export', 'warn'); return; }
+
+    const cols = ALL_COLS.filter(c => COL_LABELS[c] && COL_LABELS[c].trim());
+    const headers = cols.map(c => COL_LABELS[c]);
+    const wb = XLSX.utils.book_new();
+    const summary = [['Month', 'Samples']];
+    groups.forEach(([k, list]) => {
+      const data = [headers, ...sortByReceivedDate(list).map(r => cols.map(c => cellExportValue(r, c)))];
+      const ws = XLSX.utils.aoa_to_sheet(data);
+      ws['!cols'] = headers.map((h, i) => {
+        let max = h.length;
+        data.forEach(row => { if (row[i] && String(row[i]).length > max) max = String(row[i]).length; });
+        return { wch: Math.min(max + 2, 40) };
+      });
+      XLSX.utils.book_append_sheet(wb, ws, receivedMonthName(k).slice(0, 31));
+      summary.push([receivedMonthName(k), list.length]);
+    });
+    summary.push(['Total', groups.reduce((n, [, list]) => n + list.length, 0)]);
+    const sws = XLSX.utils.aoa_to_sheet(summary);
+    sws['!cols'] = [{ wch: 20 }, { wch: 10 }];
+    XLSX.utils.book_append_sheet(wb, sws, 'Summary');
+    wb.SheetNames.unshift(wb.SheetNames.pop());   // Summary as the first tab
+
+    const filename = `Received_by_Month${year ? '_' + year : ''}_${todayDDMMYYYY()}.xlsx`;
+    XLSX.writeFile(wb, filename);
+    toast(`Downloaded: ${filename}`, 'ok');
+  } catch (e) {
+    toast('Download failed: ' + e.message, 'err');
+    console.error('[downloadAllReceivedMonths]', e);
+  }
+}
 
 function openColorGuideModal() {
   document.getElementById('qmodal').classList.add('qmodal-compact');
@@ -5828,18 +6165,18 @@ function renderQuickCards(containerId, data, status) {
 const TABLE_CFG = {
   assigned:  { status:'Ongoing',      q:'q-asgn', test:'f-asgn-test', run:'f-asgn-run', reviewer:'f-asgn-employee', tat:'f-asgn-tat', relMonth:null,          relYear:null,
                cnv:'f-asgn-cnv', remark:'f-asgn-remark',
-               cols:['pri_rev','analyst','assign_date','name','run_text','test','gen_id','and_id','client','tat','rep_exp','cnv_status','ana_date','remarks'] },
+               cols:['pri_rev','analyst','assign_date','name','run_text','test','gen_id','and_id','client','received_date','tat','rep_exp','cnv_status','ana_date','remarks'] },
   released:  { status:'Released',     q:'q-rel',  test:'f-rel-test',  run:'f-rel-run',  analyst:'f-rel-analyst', team:'f-rel-team', client:'f-rel-client', tat:null,
                relMonth:'f-rel-month', relYear:'f-rel-year', relDate:'f-rel-date', clientNorm:true, selfFilter:true,
                cnv:'f-rel-cnv', remark:'f-rel-remark',
-               cols:['name','test','gen_id','and_id','run_text','analyst_txt','client','tat','rep_exp','pri_rev','final','cnv_status','report_release_date','remarks'] },
+               cols:['name','test','gen_id','and_id','run_text','analyst_txt','client','received_date','tat','rep_exp','pri_rev','final','cnv_status','report_release_date','remarks'] },
 };
 
 const COL_LABELS = {
   name:'Sample Name', test:'Test', gen_id:'Gen. ID', and_id:'And. ID', run_text: 'Run',
   client:'Client', tat:'TAT', rep_exp:'Repeat Exp', cnv_status:'CNV Status',
   analyst:'Assigned To', analyst_raw:'Analyze By', analyst_txt:'Analyst', assign_date:'Assigned Date', ana_date:'Analyze Date', pri_rev:'Reviewer',
-  final:'Clinical Reviewer', remarks:'Remark', report_release_date:'Release Date', history:'History',
+  final:'Clinical Reviewer', remarks:'Remark', report_release_date:'Release Date', received_date:'Received Date', history:'History',
   bioinfo_time:'Bioinfo Time', is_priority:'Priority', is_reanalysis:'Re-analysis',
   last_updated_by:'Updated By', last_updated_at:'Updated At',
   _status:'Status', _rel:'Release Date', _overdue_days:'Days Overdue',
@@ -5928,7 +6265,7 @@ function renderTable(key) {
     if (c==='analyst_txt') { const av = r.analyst||''; return `<td class="${cls}" data-col="${c}" style="font-size:13px;color:var(--text)" title="${esc(av)}">${esc(av)||'<span class="muted-val">—</span>'}</td>`; }
     if (c==='assign_date') return `<td class="${cls} col-date" data-col="${c}">${v?fmtDate(v):'<span class="muted-val">—</span>'}</td>`;
     if (c==='report_release_date') return `<td class="${cls} col-date" data-col="${c}">${fmtRelDate(v, r)}</td>`;
-    if (c==='ana_date') return `<td class="${cls} col-date" data-col="${c}">${fmtDate(v)}</td>`;
+    if (c==='ana_date'||c==='received_date') return `<td class="${cls} col-date" data-col="${c}">${fmtDate(v)}</td>`;
     if (c==='pri_rev'||c==='final') return `<td class="${cls}" data-col="${c}">${v?`<span class="badge b-cmp">${IC.check} ${esc(fmtDate(v))}</span>`:`<span class="muted-val">—</span>`}</td>`;
     if (c==='tat') return `<td class="${cls} muted-val" data-col="${c}">${fmtDate(v)}</td>`;
     return `<td class="${cls}" data-col="${c}" title="${esc(v)}">${esc(v)||'—'}</td>`;
@@ -5973,7 +6310,7 @@ function updateRelCount() {
   if (el) el.textContent = getFilteredTableData('released').length;
 }
 
-const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text', 'client','tat','rep_exp','cnv_status','_status','_overdue_days','pri_rev'];
+const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text', 'client','received_date','tat','rep_exp','cnv_status','_status','_overdue_days','pri_rev'];
 
 function getOverdueRows() {
   const today = new Date(); today.setHours(0,0,0,0);
@@ -6053,6 +6390,7 @@ function renderOverdue() {
     if (c==='name')    return `<td class="${cls} col-name" data-col="${c}" title="${esc(v)}${coupleTitleSuffix(r)}">${priorityIconHtml(r)}${coupleGenderIcon(r)}${nameTextHtml(r, esc(v)||'—')}${r.is_reanalysis ? ' <span class="ra-tag" title="Re-analysis sample">RE-AN</span>' : ''}</td>`;
     if (c==='gen_id'||c==='and_id') return `<td class="${cls}" data-col="${c}" title="${esc(v)}"><span class="col-mono">${esc(v)||'—'}</span></td>`;
     if (c==='tat')     return `<td class="${cls} muted-val" data-col="${c}">${fmtDate(v)}</td>`;
+    if (c==='received_date') return `<td class="${cls} col-date" data-col="${c}">${fmtDate(v)}</td>`;
     if (c==='_status') { const st=getStatus(r); return `<td class="${cls}" data-col="${c}">${badgeHtml(st)}</td>`; }
     if (c==='_overdue_days') return `<td class="${cls}" data-col="${c}"><span style="background:rgba(239,68,68,.15);color:#b91c1c;padding:2px 8px;border-radius:6px;font-weight:600;font-size:12px">${r._overdue_days}d</span></td>`;
     if (c==='pri_rev') return `<td class="${cls}" data-col="${c}">${v?`<span class="analyst-pill">${IC.user} ${esc(v)}</span>`:`<span class="muted-val">—</span>`}</td>`;
@@ -6086,7 +6424,7 @@ function cellExportValue(r, c) {
   if (c === '_status') return getStatus(r);
   if (c === '_rel') return getStatus(r) === 'Released' ? (fmtRelDate(r.report_release_date, r) === '—' ? '' : fmtRelDate(r.report_release_date, r)) : '';
   if (c === 'report_release_date') { const s = fmtRelDate(r.report_release_date, r); return s === '—' ? '' : s; }
-  if (c === 'tat' || c === 'ana_date' || c === 'assign_date') { const s = fmtDate(r[c]); return s === '—' ? '' : s; }
+  if (c === 'tat' || c === 'ana_date' || c === 'assign_date' || c === 'received_date') { const s = fmtDate(r[c]); return s === '—' ? '' : s; }
   if (c === 'run_text') return r.run_text || '';
   if (c === '_overdue_days') return r._overdue_days != null ? r._overdue_days : '';
   if (c === 'analyst_txt') return r.analyst || '';
@@ -6312,7 +6650,7 @@ function loadFromStorage() {
 }
 
 let _priorityRows = [];
-const PRIORITY_COLS = ['name','test', 'run_text', 'gen_id','and_id','client','tat','pri_rev'];
+const PRIORITY_COLS = ['name','test', 'run_text', 'gen_id','and_id','client','received_date','tat','pri_rev'];
 
 function openPriorityModal() {
   document.getElementById('qmodal').classList.remove('qmodal-compact');
@@ -6834,7 +7172,7 @@ function anDrawChart0() {
   if (legendEl) legendEl.innerHTML = '';
 }
 
-const REVIEWER_RELEASED_COLS = ['name','test','gen_id','and_id','run_text','client','tat','rep_exp','cnv_status','report_release_date','analyst','remarks'];
+const REVIEWER_RELEASED_COLS = ['name','test','gen_id','and_id','run_text','client','received_date','tat','rep_exp','cnv_status','report_release_date','analyst','remarks'];
 
 function reviewerReleasedSamples(key) {
   const year  = document.getElementById('an-f0-year').value;

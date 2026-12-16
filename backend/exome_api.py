@@ -30,6 +30,7 @@ class ReportIn(BaseModel):
     couple_id: str = ""
     remarks: str = ""
     report_release_date: str = ""
+    received_date: str = ""
     history: str = ""
     bioinfo_time: str = ""
     last_updated_by: str = ""
@@ -44,6 +45,12 @@ class ReportEditIn(BaseModel):
     and_id: str = ""
     rep_exp: str = ""
     tat: str = ""
+    received_date: str = ""
+
+
+class BulkReceivedIn(BaseModel):
+    id: list[str]
+    received_date: str
 
 
 class BulkReviewerIn(BaseModel):
@@ -161,6 +168,24 @@ def bulk_apply(payload: BulkApplyIn, request: Request):
     return {"ok": True, "count": count}
 
 
+@router.put("/reports/bulk-received")
+def bulk_received(payload: BulkReceivedIn, request: Request):
+    """Received-date panel: back-fill the day the lab got a batch of samples
+    that were added before the received date was captured. Either duty may do
+    it — the Primary team receives the samples, the lead tidies records.
+    """
+    if not (can_edit(request) or can_upload(request)):
+        return forbidden()
+    date = payload.received_date.strip()
+    if not date:
+        return JSONResponse({"error": "received_date is required"}, status_code=400)
+    if not payload.id:
+        return JSONResponse({"error": "No valid report ids provided"}, status_code=400)
+
+    count = reports_client.bulk_received(payload.id, date, username_for(request))
+    return {"ok": True, "count": count}
+
+
 @router.put("/reports/bulk-reviewer")
 def bulk_reviewer(payload: BulkReviewerIn, request: Request):
     """Allocation: hand a batch of samples to one reviewer in a single pass.
@@ -197,7 +222,8 @@ def _trigger_cmc_release_sync() -> None:
 @router.put("/reports/bulk-edit")
 def bulk_edit(reports: list[ReportEditIn], request: Request):
     """Primary team's day-2 pass: match existing samples by Gen ID / Anderson
-    ID and fill in whichever of Repeat Expansion / TAT the sheet carries.
+    ID and fill in whichever of Repeat Expansion / TAT / Received Date the
+    sheet carries.
     """
     if not can_upload(request):
         return forbidden()
