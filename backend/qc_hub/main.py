@@ -98,7 +98,7 @@ app.include_router(qc_report.router)
 app.include_router(vswarehouse.router)
 app.include_router(dashboard.router)
 
-FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
+FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "qc-hub" / "dist"
 
 if FRONTEND_DIST.exists():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")

@@ -1,7 +1,7 @@
 """Approval / revert workflow for the consolidated Excel and PDF.
 
 Runs the real endpoint functions against an in-memory database (uploads go to a temp
-folder). Run from backend/:  .venv/Scripts/python -m unittest discover -s tests -v
+folder). Run from backend/:  .venv/Scripts/python -m unittest discover -s qc_hub_tests -v
 """
 import os
 os.environ["NGS_EXPORT_DIR"] = ""  # tests never write to the real shared drive (backend/.env); set before app loads

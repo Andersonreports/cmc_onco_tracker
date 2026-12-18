@@ -34,11 +34,16 @@ backend/it-*.md
 backend/exome_notifications.json
 backend/exome_teams.json
 
-# QC Hub: its settings and data stay on the machine; the built frontend (qc-hub/frontend/dist) is committed
-# because the tracker has no Node build step. Rebuild it with: cd qc-hub/frontend && npm install && npm run build
-qc-hub/backend/.env
-qc-hub/backend/data/
-qc-hub/backend/data-cmc/
-qc-hub/backend/*.log
-qc-hub/backend/vswarehouse/node_modules/
-qc-hub/frontend/node_modules/
+# QC Hub: its data and logs stay on the machine (its settings are in backend/.env, ignored above). The built
+# frontend (frontend/qc-hub/dist) is committed because the tracker has no Node build step; rebuild it with
+#   cd frontend/qc-hub && npm install && npm run build
+backend/qc-hub-data/
+backend/qc-hub-data-cmc/
+backend/vswarehouse.log
+backend/vswarehouse/node_modules/
+frontend/qc-hub/node_modules/
+
+# ...but these two QC Hub files are real parts of it (the blank consolidated-workbook template the Hub builds
+# from, and VSWarehouse's sample usage list), and the rules above would otherwise swallow them.
+!backend/qc_hub/assets/consolidated_template.xlsx
+!backend/vswarehouse/sample-usage-by-size*.csv

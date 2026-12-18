@@ -137,6 +137,8 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(() => !getToken());
 
   const seenNotifications = useRef(null);
+  // Set while signing out, so the "no session, go back to the tracker" redirect below cannot override the logout.
+  const signingOut = useRef(false);
 
   // Most toasts (a "Saved" confirmation after your own action) auto-dismiss —
   // they're just acknowledging something you already know happened. A `sticky`
@@ -231,9 +233,12 @@ export default function App() {
   }, [user, refresh]);
 
   function logout() {
+    signingOut.current = true;
     clearSession();
     clearPortalSessions();
-    window.location.replace("/");
+    // The tracker is the one login, so signing out must end its session too (it clears the cookie and
+    // shows its login page). Going to the tracker's home instead just signed the person straight back in.
+    window.location.replace("/auth/logout");
     seenNotifications.current = null;
     setActingRoleState(DEFAULT_ACTING_ROLE);
     setUser(null);
@@ -277,7 +282,7 @@ export default function App() {
   // There is no sign-in here: the tracker is the one login. Without a session for this site (or a
   // role that may not open VSWarehouse), send the visitor back there.
   if (!user || (isVswPath() && !VSW_ROLES.includes(user.real_role || user.role))) {
-    window.location.replace(trackerLoginUrl());
+    if (!signingOut.current) window.location.replace(trackerLoginUrl());
     return null;
   }
 
@@ -288,7 +293,7 @@ export default function App() {
   // VSWarehouse is its own site: no Germline header, tabs or notifications around it.
   // (It still needs the sign-in above, since access is checked by the same login.)
   if (tab === VSW_TAB) {
-    return <VSWarehouse onBack={() => window.location.assign(`${PREFIX}/${currentOrgId() || "ngs"}`)} />;
+    return <VSWarehouse onBack={() => window.location.assign("/qc-hub/")} />;
   }
 
   const isAdmin = isAdminUser(user);

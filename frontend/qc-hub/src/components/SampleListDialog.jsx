@@ -20,7 +20,7 @@ const NO_METRICS = { fastp: {}, hs: {}, hs_metrics: [], available: false };
 const NO_OP = () => {};
 
 // Formats the Export menu offers — keep in sync with EXPORT_FORMATS in
-// backend/app/routers/dashboard.py.
+// backend/qc_hub/routers/dashboard.py.
 const EXPORT_FORMATS = [{ id: "pdf", label: "PDF document" }];
 
 /** 2026-04-23 -> 23/04/2026; blank when the sample has no date. */

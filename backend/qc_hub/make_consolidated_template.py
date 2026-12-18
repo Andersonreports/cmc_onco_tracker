@@ -1,5 +1,5 @@
-"""One-off: builds backend/app/assets/consolidated_template.xlsx from a reference consolidated
-workbook (e.g. docs/Run111.xlsx) with every sample value removed — only headers, labels, banner
+"""One-off: builds backend/qc_hub/assets/consolidated_template.xlsx from a reference consolidated
+workbook (e.g. a past run's workbook) with every sample value removed — only headers, labels, banner
 text, formulas' pattern, styles, merges and column widths remain."""
 import sys
 import openpyxl

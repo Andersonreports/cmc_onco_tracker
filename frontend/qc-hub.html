@@ -290,6 +290,23 @@
       color: var(--card-accent);
     }
 
+    /* The four QC Hub cards use a picture logo: a larger tile instead of the round tinted icon. */
+    .card .icon.logo {
+      width: 150px;
+      height: 150px;
+      border-radius: 24px;
+      background: #fff;
+      overflow: hidden;
+      box-shadow: 0 8px 22px rgba(15, 37, 66, 0.16), 0 0 0 1px rgba(15, 37, 66, 0.06);
+    }
+
+    .card .icon.logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
     .card .icon [data-lucide] {
       width: 44px;
       height: 44px;
@@ -376,7 +393,7 @@
 
     <main class="grid">
       <a class="card active" href="/germline-qc/" data-tracker="germline-qc">
-        <div class="icon"><img src="/germline-qc-logo.svg" alt="NGS QC Hub" /></div>
+        <div class="icon logo"><img src="/qc-hub-ngs-qc.jpg" alt="NGS QC Hub" /></div>
         <div class="body">
           <h3>NGS QC Hub</h3>
           <div class="underline"></div>
@@ -386,7 +403,7 @@
       </a>
 
       <a class="card active" href="/vsw-ngs/" data-tracker="vsw-ngs">
-        <div class="icon"><img src="/germline-qc-logo.svg" alt="NGS VSWarehouse Monitor" /></div>
+        <div class="icon logo"><img src="/qc-hub-ngs-vsw.jpg" alt="NGS VSWarehouse Monitor" /></div>
         <div class="body">
           <h3>NGS VSWarehouse Monitor</h3>
           <div class="underline"></div>
@@ -396,7 +413,7 @@
       </a>
 
       <a class="card active" href="/germline-qc-cmc/" data-tracker="germline-qc-cmc">
-        <div class="icon"><img src="/germline-qc-logo.svg" alt="CMC QC Hub" /></div>
+        <div class="icon logo"><img src="/qc-hub-cmc-qc.jpg" alt="CMC QC Hub" /></div>
         <div class="body">
           <h3>CMC QC Hub</h3>
           <div class="underline"></div>
@@ -406,7 +423,7 @@
       </a>
 
       <a class="card active" href="/vsw-cmc/" data-tracker="vsw-cmc">
-        <div class="icon"><img src="/germline-qc-logo.svg" alt="CMC VSWarehouse Monitor" /></div>
+        <div class="icon logo"><img src="/qc-hub-cmc-vsw.jpg" alt="CMC VSWarehouse Monitor" /></div>
         <div class="body">
           <h3>CMC VSWarehouse Monitor</h3>
           <div class="underline"></div>

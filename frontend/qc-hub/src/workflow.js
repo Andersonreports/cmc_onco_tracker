@@ -1,4 +1,4 @@
-// Mirrors backend/app/workflow.py — keep the two in sync.
+// Mirrors backend/qc_hub/workflow.py — keep the two in sync.
 //
 // Wording rule: nothing here mentions step numbers. `title` reads as what the run is
 // waiting on ("Consolidated Excel upload"), `heading` is the imperative for whoever
@@ -98,7 +98,7 @@ export const STAGE_INDEX = Object.fromEntries(STAGES.map((s, i) => [s.id, i]));
 
 /** Old stage ids from the previous four-approval model, mapped onto the current
  * stages, so in-flight runs and historical entries still resolve. Kept in sync with
- * backend/app/workflow.py's LEGACY_STAGE_ALIAS. */
+ * backend/qc_hub/workflow.py's LEGACY_STAGE_ALIAS. */
 export const LEGACY_STAGE_ALIAS = {
   primary_head_review: "excel_head_review",
   wetlab_qc_review: "excel_head_review",

@@ -116,19 +116,19 @@
     .pill-access { background: #e6f7f2; color: var(--accent-hover); }
     .pill-local { background: #fff7ed; color: #c2410c; }
     .pill + .pill { margin-left: 6px; }
-    .access-list { display: flex; flex-direction: column; gap: 8px; }
+    .access-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
     .access-item {
-      display: flex; align-items: center; gap: 9px; padding: 9px 11px;
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
       border: 1px solid var(--border); border-radius: 9px; background: #f8fdfb;
       cursor: pointer; transition: var(--tr);
     }
     .access-item:hover { border-color: var(--border-strong); }
     /* Typed selector so the .field input width:100% below cannot claim the radio/checkbox. */
     .access-item input[type="radio"], .access-item input[type="checkbox"] {
-      flex: none; width: 15px; height: 15px; padding: 0;
+      flex: none; width: 15px; height: 15px; padding: 0; margin: 0;
       accent-color: var(--accent); cursor: pointer;
     }
-    .access-item .t { font-size: 13.5px; font-weight: 600; }
+    .access-item .t { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
     .field-or { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: var(--text-muted); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
     .field-or::before, .field-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
     .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
@@ -141,11 +141,19 @@
     }
     .modal-overlay.open { display: flex; }
     .modal-box {
-      background: #fff; border-radius: var(--radius); padding: 28px; width: 100%; max-width: 440px;
+      background: #fff; border-radius: var(--radius); padding: 24px 28px 22px; width: 100%; max-width: 860px;
+      max-height: calc(100vh - 40px); overflow-y: auto; /* only on a very short window */
       box-shadow: var(--shadow-lg);
     }
-    .modal-box h3 { font-size: 18px; font-weight: 800; margin-bottom: 18px; }
-    .field { margin-bottom: 15px; }
+    .modal-box h3 { font-size: 18px; font-weight: 800; margin-bottom: 16px; }
+    /* Add / edit user: identity on one row, then "role" | OR | "specific modules" side by side. */
+    .modal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+    .modal-pick { display: grid; grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.35fr); gap: 0 18px; align-items: stretch; margin-top: 2px; }
+    .pick-or { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-muted); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+    .pick-or::before, .pick-or::after { content: ''; flex: 1; width: 1px; background: var(--border); }
+    .modal-pick .field { margin-bottom: 0; }
+    .modal-pick .field + .field { margin-top: 14px; }
+    .field { margin-bottom: 13px; }
     .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--text-main); margin-bottom: 6px; }
     .field input, .field select {
       width: 100%; padding: 11px 13px; border: 1px solid var(--border); border-radius: 9px;
@@ -154,7 +162,7 @@
     .field input:focus, .field select:focus { border-color: var(--accent); background: #fff; box-shadow: 0 0 0 3px var(--accent-glow); }
     .field input:disabled { background: #eef4f2; color: var(--text-muted); }
     .field-hint { font-size: 11.5px; color: var(--text-muted); margin-top: 5px; line-height: 1.45; }
-    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 
     .toast { position: fixed; bottom: 24px; right: 24px; z-index: 600; display: flex; flex-direction: column; gap: 8px; }
     .toast-item {
@@ -165,6 +173,12 @@
     .toast-item.error { background: var(--danger); }
     @keyframes toastIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
+    @media (max-width: 760px) {
+      .modal-row { grid-template-columns: 1fr; }
+      .modal-pick { grid-template-columns: 1fr; gap: 14px 0; }
+      .pick-or { flex-direction: row; }
+      .pick-or::before, .pick-or::after { width: auto; height: 1px; }
+    }
     @media (max-width: 600px) {
       .app-header { padding: 0 18px; }
       .wrap { padding: 28px 16px 56px; }
@@ -216,33 +230,38 @@
     <div class="modal-box">
       <h3 id="modalTitle">Add user</h3>
       <form id="userForm">
-        <div class="field">
-          <label for="f_name">Name</label>
-          <input type="text" id="f_name" placeholder="e.g. Dr. Ravi Kumar" autocomplete="off">
+        <div class="modal-row">
+          <div class="field">
+            <label for="f_name">Name</label>
+            <input type="text" id="f_name" placeholder="e.g. Dr. Ravi Kumar" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="f_mobile">Mobile number</label>
+            <input type="tel" id="f_mobile" inputmode="numeric" maxlength="10" pattern="[0-9]{10}"
+                   placeholder="10-digit mobile number" autocomplete="off" required>
+            <div class="field-hint">Must match the number IT has for this person; it verifies their login.</div>
+          </div>
         </div>
-        <div class="field">
-          <label for="f_mobile">Mobile number</label>
-          <input type="tel" id="f_mobile" inputmode="numeric" maxlength="10" pattern="[0-9]{10}"
-                 placeholder="10-digit mobile number" autocomplete="off" required>
-          <div class="field-hint">Must match the mobile number IT has for this person — that's what verifies their identity at login.</div>
-        </div>
-        <div class="field">
-          <label for="f_role">Role</label>
-          <select id="f_role"></select>
-          <div class="field-hint">A role bundles the trackers a team normally needs, and decides which page they land on after signing in.</div>
-        </div>
-        <div class="field-or">or</div>
-        <div class="field">
-          <label>Grant specific modules</label>
-          <div class="access-list" id="f_modules"></div>
-          <div class="field-hint">Pick one or more individual trackers for someone who should only reach a few specific modules. Checking any module here overrides the role above.</div>
-        </div>
-        <div class="field">
-          <label for="f_password">Local password (optional)</label>
-          <input type="password" id="f_password" autocomplete="new-password" placeholder="Leave blank to use IT's login + OTP">
-          <div class="field-hint" id="passwordHint">
-            Only for people who aren't in IT's system. Set this and they sign in with just this
-            password — no OTP, no contacting IT at all.
+        <div class="modal-pick">
+          <div>
+            <div class="field">
+              <label for="f_role">Role</label>
+              <select id="f_role"></select>
+              <div class="field-hint">A role bundles the trackers a team normally needs and sets the page they land on.</div>
+            </div>
+            <div class="field">
+              <label for="f_password">Local password (optional)</label>
+              <input type="password" id="f_password" autocomplete="new-password" placeholder="Blank = IT's login + OTP">
+              <div class="field-hint" id="passwordHint">
+                Only for people not in IT's system: they sign in with just this password, no OTP.
+              </div>
+            </div>
+          </div>
+          <div class="pick-or">or</div>
+          <div class="field">
+            <label>Grant specific modules</label>
+            <div class="access-list" id="f_modules"></div>
+            <div class="field-hint">For someone who should reach only a few modules. Checking any module here overrides the role.</div>
           </div>
         </div>
         <div class="modal-actions">
@@ -381,7 +400,7 @@
       $('f_role').innerHTML = roleOptions('');
       $('f_modules').innerHTML = moduleCheckboxes([]);
       $('f_password').value = '';
-      $('passwordHint').textContent = "Only for people who aren't in IT's system. Set this and they sign in with just this password — no OTP, no contacting IT at all.";
+      $('passwordHint').textContent = "Only for people not in IT's system: they sign in with just this password, no OTP.";
       $('clearPassBtn').style.display = 'none';
       $('userModal').classList.add('open');
       $('f_mobile').focus();
@@ -399,8 +418,8 @@
       $('f_modules').innerHTML = moduleCheckboxes(u.role ? [] : (u.accesses || []));
       $('f_password').value = '';
       $('passwordHint').textContent = u.local_password
-        ? 'A local password is already set — this user signs in without IT. Leave blank to keep it, enter a new one to change it.'
-        : "Only for people who aren't in IT's system. Set this and they sign in with just this password — no OTP, no contacting IT at all.";
+        ? 'A local password is set (signs in without IT). Blank keeps it; type a new one to change it.'
+        : "Only for people not in IT's system: they sign in with just this password, no OTP.";
       $('clearPassBtn').style.display = u.local_password ? '' : 'none';
       $('userModal').classList.add('open');
       $('f_name').focus();

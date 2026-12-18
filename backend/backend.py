@@ -373,16 +373,16 @@ _mount_coverage_checker()
 
 
 QC_HUB_MOUNT = "/qc"
-QC_HUB_DIR = REPO_ROOT / "qc-hub" / "backend"
+QC_HUB_DIR = Path(__file__).parent  # the qc_hub package sits next to this file
 qc_hub_signin = None  # set by _mount_qc_hub() when the Hub's dependencies are installed
 _qc_hub_vsw = None
 
 
 def _mount_qc_hub() -> None:
-    """Mount the QC Hub (qc-hub/, a FastAPI app + its built React frontend) behind this app's session
+    """Mount the QC Hub (backend/qc_hub/, a FastAPI app + its built React frontend in frontend/qc-hub/) behind this app's session
     gate. Imported in-process, so it needs no second server, no address and no shared secret. Its data
-    (SQLite per lab, uploads) lives in qc-hub/backend/data and data-cmc unless NGS_DATA_DIR / CMC_DATA_DIR
-    say otherwise; its own settings (mail, VSWarehouse licence, shared drive) are in qc-hub/backend/.env.
+    (SQLite per lab, uploads) lives in backend/qc-hub-data and qc-hub-data-cmc unless NGS_DATA_DIR / CMC_DATA_DIR
+    say otherwise; its own settings (mail, VSWarehouse licence, shared drive) are in backend/.env.
     """
     global qc_hub_signin, _qc_hub_vsw
     if str(QC_HUB_DIR) not in sys.path:
@@ -452,6 +452,11 @@ _start_cmc_sample_tracking_alerts()
 
 class AssetFiles(StaticFiles):
     async def get_response(self, path, scope):
+        # frontend/qc-hub/ is the QC Hub's React project (source, node_modules, build); it is served only
+        # through the gated /qc mount, never as plain static files.
+        if path.replace("\\", "/").startswith("qc-hub/") or path in ("", "."):
+            from starlette.responses import PlainTextResponse
+            return PlainTextResponse("Not found", status_code=404)
         if path.lower().endswith((".html", ".htm")) or path in ("", "."):
             from starlette.responses import PlainTextResponse
             return PlainTextResponse("Not found", status_code=404)

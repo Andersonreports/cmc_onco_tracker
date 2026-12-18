@@ -541,16 +541,17 @@ export default function TopBar({
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
                 </button>
               )}
-              {user.role !== "wetlab" && <a
+              {/* Wet Lab goes straight into their Hub and has no module page to go back to; an admin acting as Wet Lab still does. */}
+              {(user.real_role || user.role) !== "wetlab" && <a
                 href="/qc-hub/"
-                title="Back to all modules"
-                aria-label="Back to all modules"
+                title="Back to QC Hub"
+                aria-label="Back to QC Hub"
                 className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-2 sm:px-3 rounded-lg text-sm font-semibold text-brand-100 hover:bg-white/15 hover:text-white transition-colors"
               >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z" />
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M19 12H5 M12 19l-7-7 7-7" />
                 </svg>
-                <span className="hidden sm:inline">Modules</span>
+                <span className="hidden sm:inline">Back</span>
               </a>}
             </div>
 

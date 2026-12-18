@@ -7,7 +7,7 @@ import { Alert, Icon, Spinner } from "./ui";
 import Art3D from "./Art3D";
 
 // Formats the Export menu offers — keep in sync with EXPORT_FORMATS in
-// backend/app/routers/dashboard.py. Add an entry here once the backend supports it.
+// backend/qc_hub/routers/dashboard.py. Add an entry here once the backend supports it.
 const EXPORT_FORMATS = [{ id: "pdf", label: "PDF document" }];
 
 /**
