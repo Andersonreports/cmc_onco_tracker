@@ -22,7 +22,10 @@ Sample → file details stay in the (git-ignored) directory layout, not in code.
 
 import os
 import numpy as np
-import pysam
+try:
+    import pysam  # only the BAM/server mode needs it; there is no Windows build of pysam
+except ImportError:
+    pysam = None
 from concurrent.futures import ProcessPoolExecutor
 
 BAM_DIR = os.environ.get("BAM_DIR", "/data/bed/reference")
@@ -101,6 +104,9 @@ _bam_handles = {}
 def _bam(path):
     h = _bam_handles.get(path)
     if h is None:
+        if pysam is None:
+            raise RuntimeError("Reading BAM files needs pysam, which is not installed on this machine "
+                               "(it has no Windows build). The precomputed coverage.db works without it.")
         h = pysam.AlignmentFile(path, "rb")
         _bam_handles[path] = h
     return h
