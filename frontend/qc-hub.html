@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QC Hub · Anderson Trackings</title>
+  <link rel="icon" type="image/png" href="/and-logo.png">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script defer src="/access-gate.js"></script>
+  <style>
+    :root {
+      --accent: #0d9488;
+      --accent-hover: #0f766e;
+      --accent-light: #5eead4;
+      --accent-glow: rgba(13, 148, 136, 0.20);
+      --main-bg: #f0faf7;
+      --card-bg: #ffffff;
+      --text-main: #0c3528;
+      --text-muted: #4a7a6d;
+      --border: #b2e4d9;
+      --border-strong: #6dc8b8;
+      --sidebar-bg: #0f2542;
+      --shadow: 0 2px 16px rgba(14, 79, 64, 0.10);
+      --shadow-md: 0 4px 24px rgba(14, 79, 64, 0.13);
+      --shadow-lg: 0 8px 40px rgba(14, 79, 64, 0.16);
+      --tr: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--main-bg);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* === HERO BAND (photo background, fades into page) === */
+    .hero-band {
+      position: relative;
+      overflow: hidden;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .hero-band::before {
+      content: "";
+      position: absolute;
+      inset: -10px;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.42)),
+        url('/hero-bg.png');
+      background-size: cover, cover;
+      background-position: center, center;
+      background-repeat: no-repeat, no-repeat;
+      filter: blur(1px);
+    }
+
+    .hero-band .backbar,
+    .hero-band .hero,
+    .hero-band .grid {
+      position: relative;
+      z-index: 2;
+    }
+
+    /* === TOP HEADER === */
+    .app-header {
+      position: relative;
+      z-index: 2;
+      height: 64px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 0 32px;
+      background: var(--sidebar-bg);
+      color: #fff;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.25);
+    }
+
+    .app-logo {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--accent-light);
+    }
+
+    .app-logo [data-lucide] {
+      width: 22px;
+      height: 22px;
+    }
+
+    .app-header .brand {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .app-header .brand span {
+      font-weight: 400;
+      color: var(--accent-light);
+    }
+
+    .app-header .spacer { flex: 1; }
+
+    .logout-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #fff;
+      text-decoration: none;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      transition: var(--tr);
+    }
+
+    .logout-btn:hover { background: rgba(255, 255, 255, 0.22); }
+    .logout-btn [data-lucide] { width: 16px; height: 16px; }
+
+    /* === BACK LINK === */
+    .backbar {
+      flex-shrink: 0;
+      max-width: 1160px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 22px 32px 0;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--sidebar-bg);
+      text-decoration: none;
+      padding: 11px 20px;
+      border-radius: 999px;
+      transition: var(--tr);
+    }
+
+    .back-link:hover {
+      background: rgba(15, 37, 66, 0.08);
+    }
+
+    .back-link [data-lucide] {
+      width: 20px;
+      height: 20px;
+    }
+
+    /* === HERO === */
+    .hero {
+      flex-shrink: 0;
+      text-align: center;
+      padding: 24px 24px 8px;
+    }
+
+    .hero h1 {
+      font-size: clamp(30px, 5vw, 46px);
+      font-weight: 800;
+      letter-spacing: -1.2px;
+      color: var(--sidebar-bg);
+    }
+
+    .hero-dot-divider {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 18px 0 20px;
+    }
+
+    .hero-dot-divider .seg {
+      width: 26px;
+      height: 2px;
+      border-radius: 1px;
+      background: var(--accent);
+    }
+
+    .hero-dot-divider .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    .hero p {
+      font-size: 17px;
+      color: var(--text-muted);
+      max-width: 620px;
+      margin: 0 auto;
+    }
+
+    /* === GRID === */
+    .grid {
+      flex: 1;
+      display: grid;
+      align-content: start;
+      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+      gap: 34px;
+      max-width: 1080px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 34px 32px 64px;
+    }
+
+    .card {
+      --card-accent: var(--accent);
+      --card-accent-soft: rgba(13, 148, 136, 0.10);
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.4) 100%);
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      border-left: 7px solid var(--card-accent);
+      border-radius: 10px;
+      padding: 30px 32px;
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      min-height: 190px;
+      text-decoration: none;
+      color: inherit;
+      box-shadow:
+        0 18px 40px rgba(15, 37, 66, 0.16),
+        0 1px 0 rgba(255, 255, 255, 0.9) inset;
+      transition: var(--tr);
+    }
+
+    .card.navy {
+      --card-accent: var(--sidebar-bg);
+      --card-accent-soft: rgba(15, 37, 66, 0.08);
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      top: -60%;
+      left: -65%;
+      width: 55%;
+      height: 220%;
+      background: rgba(255, 255, 255, 0.5);
+      transform: rotate(25deg);
+      filter: blur(3px);
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .card > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .card.active { cursor: pointer; }
+
+    .card.active:hover {
+      transform: translateY(-5px);
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.5) 100%);
+      box-shadow:
+        0 26px 52px rgba(15, 37, 66, 0.22),
+        0 1px 0 rgba(255, 255, 255, 1) inset;
+    }
+
+    .card .icon {
+      flex-shrink: 0;
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: var(--card-accent-soft);
+      color: var(--card-accent);
+    }
+
+    .card .icon [data-lucide] {
+      width: 44px;
+      height: 44px;
+      stroke-width: 1.6;
+    }
+
+    .card .body {
+      border-left: 1px solid rgba(15, 37, 66, 0.10);
+      padding-left: 26px;
+    }
+
+    .card h3 {
+      font-size: 23px;
+      font-weight: 700;
+      color: var(--sidebar-bg);
+    }
+
+    .card .underline {
+      width: 30px;
+      height: 3px;
+      border-radius: 2px;
+      background: var(--card-accent);
+      margin: 10px 0 14px;
+    }
+
+    .card .desc {
+      font-size: 15px;
+      color: var(--text-muted);
+      line-height: 1.65;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-top: 14px;
+    }
+
+    .badge [data-lucide] {
+      width: 14px;
+      height: 14px;
+    }
+
+    .badge.live {
+      background: rgba(22, 163, 74, 0.14);
+      color: #16a34a;
+    }
+
+    @media (max-width: 600px) {
+      .app-header { padding: 0 18px; }
+      .backbar { padding: 18px 18px 0; }
+      .grid { grid-template-columns: 1fr; padding: 28px 18px 56px; }
+      .card { flex-direction: column; text-align: center; gap: 18px; }
+      .card .body { border-left: none; padding-left: 0; }
+      .card .underline { margin-left: auto; margin-right: auto; }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="app-header">
+    <div class="app-logo"><i data-lucide="microscope"></i></div>
+    <div class="brand">Anderson <span>Trackings</span></div>
+    <div class="spacer"></div>
+    <a class="logout-btn" href="/auth/logout"><i data-lucide="log-out"></i> Sign out</a>
+  </header>
+
+  <div class="hero-band">
+    <nav class="backbar">
+      <a class="back-link" href="/"><i data-lucide="arrow-left"></i> Back</a>
+    </nav>
+
+    <section class="hero">
+      <h1>QC Hub</h1>
+      <div class="hero-dot-divider">
+        <span class="seg"></span><span class="dot"></span><span class="seg"></span>
+      </div>
+      <p>Germline exome run QC and sequencing token monitoring, for the NGS (Anderson) and CMC (Ranipet) labs.</p>
+    </section>
+
+    <main class="grid">
+      <a class="card active" href="/germline-qc/" data-tracker="germline-qc">
+        <div class="icon"><img src="/germline-qc-logo.svg" alt="NGS QC Hub" /></div>
+        <div class="body">
+          <h3>NGS QC Hub</h3>
+          <div class="underline"></div>
+          <div class="desc">Germline exome run QC: raw data transfer, Fastp and HS metrics validation, consolidated report approval and run completion.</div>
+          <span class="badge live"><i data-lucide="check-circle"></i> Live</span>
+        </div>
+      </a>
+
+      <a class="card active" href="/vsw-ngs/" data-tracker="vsw-ngs">
+        <div class="icon"><img src="/germline-qc-logo.svg" alt="NGS VSWarehouse Monitor" /></div>
+        <div class="body">
+          <h3>NGS VSWarehouse Monitor</h3>
+          <div class="underline"></div>
+          <div class="desc">Live view of sequencing token (license) usage from the VSWarehouse sheet.</div>
+          <span class="badge live"><i data-lucide="check-circle"></i> Live</span>
+        </div>
+      </a>
+
+      <a class="card active" href="/germline-qc-cmc/" data-tracker="germline-qc-cmc">
+        <div class="icon"><img src="/germline-qc-logo.svg" alt="CMC QC Hub" /></div>
+        <div class="body">
+          <h3>CMC QC Hub</h3>
+          <div class="underline"></div>
+          <div class="desc">Germline exome run QC: raw data transfer, Fastp and HS metrics validation, consolidated report approval and run completion.</div>
+          <span class="badge live"><i data-lucide="check-circle"></i> Live</span>
+        </div>
+      </a>
+
+      <a class="card active" href="/vsw-cmc/" data-tracker="vsw-cmc">
+        <div class="icon"><img src="/germline-qc-logo.svg" alt="CMC VSWarehouse Monitor" /></div>
+        <div class="body">
+          <h3>CMC VSWarehouse Monitor</h3>
+          <div class="underline"></div>
+          <div class="desc">Live view of sequencing token (license) usage from the VSWarehouse sheet.</div>
+          <span class="badge live"><i data-lucide="check-circle"></i> Live</span>
+        </div>
+      </a>
+    </main>
+  </div>
+
+  <script>
+    lucide.createIcons();
+  </script>
+</body>
+
+</html>

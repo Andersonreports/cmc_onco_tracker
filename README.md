@@ -33,6 +33,8 @@ Current trackers (all under **Bioinfo Trackers**, `/bioinfo/`, unless noted):
 |---|---|---|---|
 | CMC ONCO Tracker (section: `cmc`) | `/cmc-onco/` | gated static page; all data/mail lives client-side in `apps_script/Code.gs` (a separate Google Apps Script Web App) | `frontend/cmc-onco.html` |
 | Germline Exome Sample Tracker | `/exome-tracker/` | own FastAPI router + MySQL, `backend/exome_api.py` / `backend/exome_roles.py` | `frontend/exome-tracker/index.html` |
+| Germline QC Hub | `/germline-qc/` | separate FastAPI app (NGS QC Hub); this app signs a 60-second hand-off token and redirects to its `/sso` route (`QC_HUB_URL`, `QC_HUB_SSO_SECRET`) | none |
+| QC Hub module (section `qc-hub`, `/qc-hub/`): NGS QC Hub `/germline-qc/`, NGS VSWarehouse Monitor `/vsw-ngs/`, CMC QC Hub `/germline-qc-cmc/`, CMC VSWarehouse Monitor `/vsw-cmc/` | same hand-off as above; the token also carries the lab (`org`) and `dest`. Admin sees all four cards. Anderson Primary Team / Team Lead get the two NGS cards; `cmc-primary` / `cmc-lead` get the two CMC cards (and keep CMC ONCO, Exome, Clinical History, CMC Sample Tracking, Coverage); `qc-wetlab` / `cmc-wetlab` go straight into their Hub | none |
 | Clinical History Tracker | `/clinical-history/` | gated static page, no server API of its own | `frontend/clinical-history.html` |
 | CMC Sample Tracking | `/cmc-sample-tracking/` | own FastAPI router, `backend/cmc_sample_tracking_api.py` / `backend/cmc_sample_tracking.py` (Google Sheets read, SMTP mail, daily TAT-alert cron) | `frontend/cmc-sample-tracking.html` |
 | Coverage Checker (section: `anderson`) | `/anderson-coverage/` | separate Flask/WSGI app in `anderson-coverage/`, mounted in-process behind the session gate | (its own app) |

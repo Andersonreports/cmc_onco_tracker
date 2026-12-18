@@ -21,6 +21,13 @@ SECTIONS = {
         "page": "bioinfo.html",
         "parent": "anderson",
     },
+    # Its own module: the Hub and the VSWarehouse Monitor of both labs. Admin sees all four cards.
+    "qc-hub": {
+        "label": "QC Hub",
+        "path": "/qc-hub/",
+        "page": "qc-hub.html",
+        "parent": None,
+    },
 }
 
 TRACKERS = {
@@ -42,11 +49,37 @@ TRACKERS = {
         "page": "clinical-history.html",
         "section": "bioinfo",
     },
+    "germline-qc": {
+        "label": "NGS QC Hub",
+        "path": "/germline-qc/",
+        "page": None,
+        "section": "qc-hub",
+    },
     "cmc-sample-tracking": {
         "label": "CMC Sample Tracking",
         "path": "/cmc-sample-tracking/",
         "page": "cmc-sample-tracking.html",
         "section": "bioinfo",
+    },
+    # The Hub and the VSWarehouse Monitor each exist once per lab (NGS = Anderson, CMC =
+    # Ranipet); the tracker decides which lab a person enters by which card they hold.
+    "vsw-ngs": {
+        "label": "NGS VSWarehouse Monitor",
+        "path": "/vsw-ngs/",
+        "page": None,
+        "section": "qc-hub",
+    },
+    "germline-qc-cmc": {
+        "label": "CMC QC Hub",
+        "path": "/germline-qc-cmc/",
+        "page": None,
+        "section": "qc-hub",
+    },
+    "vsw-cmc": {
+        "label": "CMC VSWarehouse Monitor",
+        "path": "/vsw-cmc/",
+        "page": None,
+        "section": "qc-hub",
     },
     "coverage": {
         "label": "Coverage Checker",
@@ -83,12 +116,14 @@ ROLES = {
         "sections": ("anderson",),
         "home": "/anderson/",
         "duty": "primary",
+        "plus": ("germline-qc", "vsw-ngs"),  # the NGS cards of the QC Hub module
     },
     "and-bioinfo-lead": {
         "label": "Anderson + Bioinfo · Team Lead",
         "sections": ("anderson",),
         "home": "/anderson/",
         "duty": "lead",
+        "plus": ("germline-qc", "vsw-ngs"),  # the NGS cards of the QC Hub module
     },
     "and-bioinfo-member": {
         "label": "Anderson + Bioinfo · Team Member",
@@ -105,6 +140,34 @@ ROLES = {
         # than straight into the one tracker — access-gate.js masks Coverage
         # Checker for them there, and Exome once they open Bioinfo Trackers.
         "home": "/anderson/",
+    },
+    "qc-wetlab": {
+        "label": "Germline QC Hub · Wet Lab Team",
+        "trackers": ("germline-qc",),
+        "home": "/germline-qc/",
+        "direct": True,
+    },
+    # The Ranipet (CMC) team: the other trackers they use as before, plus the CMC cards of the
+    # QC Hub module (and none of the NGS ones).
+    "cmc-primary": {
+        "label": "CMC · Primary Team",
+        "trackers": ("cmc-onco", "exome", "clinical-history", "cmc-sample-tracking", "coverage",
+                     "germline-qc-cmc", "vsw-cmc"),
+        "home": "/",
+        "duty": "primary",
+    },
+    "cmc-lead": {
+        "label": "CMC · Team Lead",
+        "trackers": ("cmc-onco", "exome", "clinical-history", "cmc-sample-tracking", "coverage",
+                     "germline-qc-cmc", "vsw-cmc"),
+        "home": "/",
+        "duty": "lead",
+    },
+    "cmc-wetlab": {
+        "label": "CMC QC Hub · Wet Lab Team",
+        "trackers": ("germline-qc-cmc",),
+        "home": "/germline-qc-cmc/",
+        "direct": True,
     },
     ADMIN: {
         "label": "Admin",
@@ -149,6 +212,8 @@ def role_trackers(role_key: str) -> list[str]:
         chain = set(_section_chain(tracker["section"]))
         if chain & reaches and not chain & without:
             keys.append(key)
+    # Trackers granted on top of what the sections reach (e.g. the NGS cards of the QC Hub).
+    keys += [k for k in spec.get("plus", ()) if k not in keys]
     return keys
 
 
@@ -182,6 +247,11 @@ def to_stored(accesses) -> str:
     since expanding a role would lose the landing page that comes with it."""
     role = role_of(accesses)
     return role if role else ",".join(normalize(accesses))
+
+
+def is_direct_only(value) -> bool:
+    role = role_of(value)
+    return bool(role and ROLES[role].get("direct"))
 
 
 def is_admin(accesses) -> bool:

@@ -8,7 +8,7 @@ from fastapi import FastAPI, Cookie, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from auth import router as auth_router, read_session, renew_session_cookie, COOKIE_NAME
+from auth import router as auth_router, read_session, renew_session_cookie, COOKIE_NAME, qc_hub_handoff_url
 from admin_api import router as admin_router
 from exome_api import router as exome_tracker_router
 from cmc_sample_tracking_api import router as cmc_sample_tracking_router
@@ -113,7 +113,7 @@ def _home_for(sess: dict) -> RedirectResponse:
 
 
 def _gate(sess, allowed: bool, page: str):
-    if not allowed:
+    if not allowed or access.is_direct_only(sess.get("role")):
         return _home_for(sess)
     return _serve(page)
 
@@ -165,6 +165,19 @@ def cmc_page(anderson_session: str | None = Cookie(default=None)):
     if not sess:
         return _to_login()
     return _gate(sess, access.can_open_section(sess["acc"], "cmc"), "cmc.html")
+
+
+@app.get("/qc-hub", include_in_schema=False)
+def qc_hub_slash():
+    return RedirectResponse("/qc-hub/")
+
+
+@app.get("/qc-hub/", response_class=HTMLResponse)
+def qc_hub_page(anderson_session: str | None = Cookie(default=None)):
+    sess = read_session(anderson_session)
+    if not sess:
+        return _to_login()
+    return _gate(sess, access.can_open_section(sess["acc"], "qc-hub"), "qc-hub.html")
 
 
 @app.get("/cmc-onco", include_in_schema=False)
@@ -275,6 +288,40 @@ def cmc_sample_tracking_page(anderson_session: str | None = Cookie(default=None)
         headers={"Cache-Control": "no-store, no-cache, must-revalidate",
                  "Pragma": "no-cache"},
     )
+
+
+# Each tracker key below opens one lab's Hub (or VSWarehouse Monitor): (lab, destination, title).
+QC_HUB_ENTRIES = {
+    "germline-qc": ("ngs", "hub", "NGS QC Hub"),
+    "germline-qc-cmc": ("cmc", "hub", "CMC QC Hub"),
+    "vsw-ngs": ("ngs", "vsw", "NGS VSWarehouse Monitor"),
+    "vsw-cmc": ("cmc", "vsw", "CMC VSWarehouse Monitor"),
+}
+
+
+def _register_qc_hub_entry(key: str, org: str, dest: str, title: str) -> None:
+    path = access.TRACKERS[key]["path"]
+
+    def slash():
+        return RedirectResponse(path)
+
+    def page(anderson_session: str | None = Cookie(default=None)):
+        sess = read_session(anderson_session)
+        if not sess:
+            return _to_login()
+        if not access.can_open_tracker(sess["acc"], key):
+            return _home_for(sess)
+        url = qc_hub_handoff_url(sess, org, dest)
+        if not url:
+            return JSONResponse({"error": f"{title} is not configured."}, status_code=503)
+        return RedirectResponse(url, headers={"Cache-Control": "no-store"})
+
+    app.add_api_route(path.rstrip("/"), slash, methods=["GET"], include_in_schema=False, name=f"{key}_slash")
+    app.add_api_route(path, page, methods=["GET"], include_in_schema=False, name=f"{key}_page")
+
+
+for _key, (_org, _dest, _title) in QC_HUB_ENTRIES.items():
+    _register_qc_hub_entry(_key, _org, _dest, _title)
 
 
 @app.get("/anderson-coverage", include_in_schema=False)
