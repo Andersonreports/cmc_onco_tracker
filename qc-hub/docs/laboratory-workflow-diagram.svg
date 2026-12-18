@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2560 1440" width="2560" height="1440" font-family="Inter, Roboto, Arial, Helvetica, sans-serif">
+<title>Laboratory Workflow Diagram</title>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker>
+<clipPath id="outer"><rect x="30" y="24" width="2500" height="1396" rx="18"/></clipPath>
+</defs>
+<rect width="2560" height="1440" fill="#FFFFFF"/>
+<g id="lanes" clip-path="url(#outer)">
+<rect x="30" y="24" width="420" height="1396" fill="#FFF8F3"/>
+<rect x="30" y="24" width="420" height="80" fill="#C65B20"/>
+<rect x="450" y="24" width="880" height="1396" fill="#F4F9FD"/>
+<rect x="450" y="24" width="880" height="80" fill="#1672B5"/>
+<rect x="1330" y="24" width="600" height="1396" fill="#F8F4FC"/>
+<rect x="1330" y="24" width="600" height="80" fill="#6633A5"/>
+<rect x="1930" y="24" width="600" height="1396" fill="#F3F8FD"/>
+<rect x="1930" y="24" width="600" height="80" fill="#2165AE"/>
+<line x1="450" y1="104" x2="450" y2="1420" stroke="#CBD5E1" stroke-width="1.5"/>
+<line x1="1330" y1="104" x2="1330" y2="1420" stroke="#CBD5E1" stroke-width="1.5"/>
+<line x1="1930" y1="104" x2="1930" y2="1420" stroke="#CBD5E1" stroke-width="1.5"/>
+</g>
+<rect x="30" y="24" width="2500" height="1396" rx="18" fill="none" stroke="#CBD5E1" stroke-width="1.5"/>
+<text x="264.0" y="73.0" font-size="27" font-weight="700" fill="#fff" text-anchor="middle">Wet Lab</text>
+<g transform="translate(161.25,45.0) scale(1.5833333333333333)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6L4.5 19a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 9V3"/><path d="M7.5 15h9"/></g>
+<text x="914.0" y="73.0" font-size="27" font-weight="700" fill="#fff" text-anchor="middle">Primary Team</text>
+<g transform="translate(775.0,45.0) scale(1.5833333333333333)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></g>
+<text x="1654.0" y="73.0" font-size="27" font-weight="700" fill="#fff" text-anchor="middle">Primary Head</text>
+<g transform="translate(1515.0,45.0) scale(1.5833333333333333)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></g>
+<text x="2254.0" y="73.0" font-size="27" font-weight="700" fill="#fff" text-anchor="middle">Bioinfo Head</text>
+<g transform="translate(2115.0,45.0) scale(1.5833333333333333)" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></g>
+<g id="card-1-29">
+<rect x="45" y="120" width="380" height="86" rx="10" fill="#FCEBDD" stroke="#C65B20" stroke-width="1.8"/>
+<g transform="translate(75,146.0) scale(1.4166666666666667)" fill="none" stroke="#C65B20" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></g>
+<text x="123" y="151.5" font-size="19" font-weight="700" fill="#1F2937">Place Raw Data in Common</text>
+<text x="123" y="173.5" font-size="19" font-weight="700" fill="#1F2937">Drive</text>
+<text x="123" y="191.5" font-size="14" fill="#4B5563">FASTQ, CSV, Excel, MD5SUM files.</text>
+<circle cx="51" cy="126" r="17" fill="#C65B20" stroke="#fff" stroke-width="2"/>
+<text x="51" y="131" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+</g>
+<g id="card-2-38">
+<rect x="45" y="234" width="380" height="68" rx="10" fill="#FCEBDD" stroke="#C65B20" stroke-width="1.8"/>
+<g transform="translate(75,251.0) scale(1.4166666666666667)" fill="none" stroke="#C65B20" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></g>
+<text x="123" y="259.0" font-size="19" font-weight="700" fill="#1F2937">Update Dashboard</text>
+<text x="123" y="277.0" font-size="14" fill="#4B5563">New run's raw data transferred to</text>
+<text x="123" y="294.0" font-size="14" fill="#4B5563">common drive.</text>
+<circle cx="51" cy="240" r="17" fill="#C65B20" stroke="#fff" stroke-width="2"/>
+<text x="51" y="245" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+</g>
+<g id="card-3-47">
+<rect x="690" y="234" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(720,251.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></g>
+<text x="768" y="259.0" font-size="19" font-weight="700" fill="#1F2937">Receive Notification</text>
+<text x="768" y="277.0" font-size="14" fill="#4B5563">Receive notification from dashboard alert</text>
+<text x="768" y="294.0" font-size="14" fill="#4B5563">(to process raw data).</text>
+<circle cx="696" cy="240" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="696" y="245" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+</g>
+<g id="card-4A-56">
+<rect x="475" y="400" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(505,417.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></g>
+<text x="553" y="442.0" font-size="19" font-weight="700" fill="#1F2937">Stage 1: Sample Information</text>
+<circle cx="481" cy="406" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="481" y="411" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">4A</text>
+</g>
+<g id="card-4B-63">
+<rect x="475" y="496" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(505,513.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8.5 15l2.5 2.5 4.5-5"/></g>
+<text x="553" y="538.0" font-size="19" font-weight="700" fill="#1F2937">Stage 2: Primary QC</text>
+<circle cx="481" cy="502" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="481" y="507" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">4B</text>
+</g>
+<g id="card-4C-70">
+<rect x="475" y="592" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(505,609.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="8" r="3.5"/><path d="M7 11.5V19M4.5 16h5"/><circle cx="16.5" cy="15.5" r="3.5"/><path d="M19 13l3-3M18 10h4v4"/></g>
+<text x="553" y="634.0" font-size="19" font-weight="700" fill="#1F2937">Stage 3: Gender Check</text>
+<circle cx="481" cy="598" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="481" y="603" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">4C</text>
+</g>
+<g id="card-4D-77">
+<rect x="475" y="688" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(505,705.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></g>
+<text x="553" y="730.0" font-size="19" font-weight="700" fill="#1F2937">Stage 4: HS Matrix</text>
+<circle cx="481" cy="694" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="481" y="699" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">4D</text>
+</g>
+<g id="card-5-84">
+<rect x="905" y="400" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(935,417.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16l-4-4-4 4"/><path d="M12 12v9"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></g>
+<text x="983" y="431.0" font-size="19" font-weight="700" fill="#1F2937">Upload RAW Consolidated</text>
+<text x="983" y="453.0" font-size="19" font-weight="700" fill="#1F2937">Excel</text>
+<circle cx="911" cy="406" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="911" y="411" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+</g>
+<g id="card--92">
+<rect x="690" y="826" width="400" height="68" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(720,843.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></g>
+<text x="768" y="868.0" font-size="19" font-weight="700" fill="#1F2937">Consolidated Excel</text>
+</g>
+<g id="card-6-97">
+<rect x="1435" y="826" width="390" height="80" rx="10" fill="#EEE6F8" stroke="#6633A5" stroke-width="1.8"/>
+<g transform="translate(1465,849.0) scale(1.4166666666666667)" fill="none" stroke="#6633A5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></g>
+<text x="1513" y="865.5" font-size="19" font-weight="700" fill="#1F2937">Primary Team Head</text>
+<text x="1513" y="883.5" font-size="14" fill="#4B5563">Reviews and approves the Excel.</text>
+<circle cx="1441" cy="832" r="17" fill="#6633A5" stroke="#fff" stroke-width="2"/>
+<text x="1441" y="837" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">6</text>
+</g>
+<g id="card-7-105">
+<rect x="2035" y="826" width="390" height="80" rx="10" fill="#E3EEFA" stroke="#2165AE" stroke-width="1.8"/>
+<g transform="translate(2065,849.0) scale(1.4166666666666667)" fill="none" stroke="#2165AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></g>
+<text x="2113" y="865.5" font-size="19" font-weight="700" fill="#1F2937">Bioinfo Team Head</text>
+<text x="2113" y="883.5" font-size="14" fill="#4B5563">Reviews and approves the Excel.</text>
+<circle cx="2041" cy="832" r="17" fill="#2165AE" stroke="#fff" stroke-width="2"/>
+<text x="2041" y="837" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">7</text>
+</g>
+<g id="card-8-113">
+<rect x="630" y="1040" width="1300" height="120" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8"/>
+<g transform="translate(660,1083.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 16l-4-4-4 4"/><path d="M12 12v9"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/></g>
+<text x="708" y="1090.5" font-size="22" font-weight="700" fill="#1F2937">Upload Consolidated PDF</text>
+<text x="708" y="1110.5" font-size="16" fill="#4B5563">Primary Team uploads the Consolidated PDF to the dashboard. The PDF can be viewed by all teams: Wet Lab, Primary Team, Primary Head and</text>
+<text x="708" y="1129.5" font-size="16" fill="#4B5563">Bioinfo Head.</text>
+<circle cx="636" cy="1046" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="636" y="1051" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">8</text>
+</g>
+<g id="card-8A-122">
+<rect x="1050" y="1235" width="460" height="100" rx="10" fill="#E4F1FA" stroke="#1672B5" stroke-width="1.8" stroke-dasharray="8 5"/>
+<g transform="translate(1080,1268.0) scale(1.4166666666666667)" fill="none" stroke="#1672B5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></g>
+<text x="1128" y="1267.5" font-size="19" font-weight="700" fill="#1F2937">Upload Pending Notification</text>
+<text x="1128" y="1285.5" font-size="14" fill="#4B5563">If the Consolidated PDF is not uploaded, the</text>
+<text x="1128" y="1302.5" font-size="14" fill="#4B5563">Primary Team receives a notification from the</text>
+<text x="1128" y="1319.5" font-size="14" fill="#4B5563">dashboard.</text>
+<circle cx="1056" cy="1241" r="17" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="1056" y="1246" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">8A</text>
+</g>
+<path d="M235.0,206 L235.0,234" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M425,268 L690,268" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M890.0,302 L890.0,342" fill="none" stroke="#1672B5" stroke-width="3"/>
+<path d="M890.0,342 L675.0,342 L675.0,400" fill="none" stroke="#1672B5" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M890.0,342 L1105.0,342 L1105.0,400" fill="none" stroke="#1672B5" stroke-width="3" stroke-linejoin="round" marker-end="url(#ah)"/>
+<circle cx="890.0" cy="342" r="7" fill="#1672B5" stroke="#fff" stroke-width="2"/>
+<text x="689.0" y="368" font-size="14" fill="#1672B5" text-anchor="start">Branch 1: Stages 1–4</text>
+<text x="1091.0" y="368" font-size="14" fill="#1672B5" text-anchor="end">Branch 2: Direct upload</text>
+<path d="M675.0,468 L675.0,496" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M675.0,564 L675.0,592" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M675.0,660 L675.0,688" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M675.0,756 L675.0,801 L790,801 L790,826" fill="none" stroke="#1672B5" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M1105.0,468 L1105.0,801 L990,801 L990,826" fill="none" stroke="#1672B5" stroke-width="2.8" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M1090,866 L1435,866" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M1825,866 L2035,866" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" marker-end="url(#ah)"/>
+<path d="M1280,1160 L1280,1235" fill="none" stroke="#475569" stroke-width="2.4" stroke-linejoin="round" stroke-dasharray="9 6" marker-end="url(#ah)"/>
+<text x="1294" y="1198" font-size="15" fill="#1672B5" text-anchor="start">If not uploaded</text>
+<rect x="1065" y="1023" width="845" height="34" rx="17" fill="#fff" stroke="#94A3B8" stroke-width="1.5"/>
+<g transform="translate(1079,1029) scale(0.9166666666666666)" fill="none" stroke="#334155" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></g>
+<text x="1109" y="1046" font-size="16" font-weight="700" fill="#334155">Viewable by all teams</text>
+<rect x="1315" y="1028" width="110" height="24" rx="12" fill="#C65B20"/>
+<text x="1370.0" y="1045" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Wet Lab</text>
+<rect x="1435" y="1028" width="150" height="24" rx="12" fill="#1672B5"/>
+<text x="1510.0" y="1045" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Primary Team</text>
+<rect x="1595" y="1028" width="150" height="24" rx="12" fill="#6633A5"/>
+<text x="1670.0" y="1045" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Primary Head</text>
+<rect x="1755" y="1028" width="145" height="24" rx="12" fill="#2165AE"/>
+<text x="1827.5" y="1045" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">Bioinfo Head</text>
+</svg>

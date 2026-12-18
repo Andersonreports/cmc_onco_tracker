@@ -66,25 +66,6 @@ def _sign_session(username: str, role: str) -> str:
     return f"{body.decode()}.{sig_b64.decode()}"
 
 
-QC_HUB_URL = os.getenv("QC_HUB_URL", "").strip().rstrip("/")
-QC_HUB_SSO_SECRET = os.getenv("QC_HUB_SSO_SECRET", "").strip()
-HANDOFF_TTL_SECS = 60
-
-
-def qc_hub_handoff_url(sess: dict, org: str = "ngs", dest: str = "hub") -> str | None:
-    """Where to send the browser to enter the Hub (or its VSWarehouse Monitor) for one lab."""
-    if not QC_HUB_URL or not QC_HUB_SSO_SECRET:
-        return None
-    mapping = role_store.get(sess.get("sub", "")) or {}
-    payload = {"sub": sess.get("sub", ""), "name": (mapping.get("name") or "").strip(),
-               "role": sess.get("role", ""), "org": org, "dest": dest, "aud": "qc-hub",
-               "exp": int(time.time()) + HANDOFF_TTL_SECS}
-    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).rstrip(b"=")
-    sig = hmac.new(QC_HUB_SSO_SECRET.encode(), body, hashlib.sha256).digest()
-    token = f"{body.decode()}.{base64.urlsafe_b64encode(sig).rstrip(b'=').decode()}"
-    return f"{QC_HUB_URL}/sso?t={token}"
-
-
 def read_session(token: str | None) -> dict | None:
     if not token or "." not in token:
         return None

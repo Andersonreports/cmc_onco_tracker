@@ -33,3 +33,12 @@ backend/it-*.md
 *.vcf.gz
 backend/exome_notifications.json
 backend/exome_teams.json
+
+# QC Hub: its settings and data stay on the machine; the built frontend (qc-hub/frontend/dist) is committed
+# because the tracker has no Node build step. Rebuild it with: cd qc-hub/frontend && npm install && npm run build
+qc-hub/backend/.env
+qc-hub/backend/data/
+qc-hub/backend/data-cmc/
+qc-hub/backend/*.log
+qc-hub/backend/vswarehouse/node_modules/
+qc-hub/frontend/node_modules/

@@ -8,7 +8,7 @@ from fastapi import FastAPI, Cookie, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from auth import router as auth_router, read_session, renew_session_cookie, COOKIE_NAME, qc_hub_handoff_url
+from auth import router as auth_router, read_session, renew_session_cookie, COOKIE_NAME
 from admin_api import router as admin_router
 from exome_api import router as exome_tracker_router
 from cmc_sample_tracking_api import router as cmc_sample_tracking_router
@@ -290,16 +290,18 @@ def cmc_sample_tracking_page(anderson_session: str | None = Cookie(default=None)
     )
 
 
-# Each tracker key below opens one lab's Hub (or VSWarehouse Monitor): (lab, destination, title).
+# The QC Hub runs inside this app (qc-hub/, mounted at /qc below). Each tracker key here opens one lab's
+# Hub or VSWarehouse Monitor: (lab, destination). The tracker session is the only login; the Hub starts
+# its own internal session for the person in-process, from the role the tracker already knows.
 QC_HUB_ENTRIES = {
-    "germline-qc": ("ngs", "hub", "NGS QC Hub"),
-    "germline-qc-cmc": ("cmc", "hub", "CMC QC Hub"),
-    "vsw-ngs": ("ngs", "vsw", "NGS VSWarehouse Monitor"),
-    "vsw-cmc": ("cmc", "vsw", "CMC VSWarehouse Monitor"),
+    "germline-qc": ("ngs", "hub"),
+    "germline-qc-cmc": ("cmc", "hub"),
+    "vsw-ngs": ("ngs", "vsw"),
+    "vsw-cmc": ("cmc", "vsw"),
 }
 
 
-def _register_qc_hub_entry(key: str, org: str, dest: str, title: str) -> None:
+def _register_qc_hub_entry(key: str, org: str, dest: str) -> None:
     path = access.TRACKERS[key]["path"]
 
     def slash():
@@ -311,17 +313,20 @@ def _register_qc_hub_entry(key: str, org: str, dest: str, title: str) -> None:
             return _to_login()
         if not access.can_open_tracker(sess["acc"], key):
             return _home_for(sess)
-        url = qc_hub_handoff_url(sess, org, dest)
-        if not url:
-            return JSONResponse({"error": f"{title} is not configured."}, status_code=503)
-        return RedirectResponse(url, headers={"Cache-Control": "no-store"})
+        if qc_hub_signin is None:
+            return JSONResponse({"error": f"{access.TRACKERS[key]['label']} is not available on this server."}, status_code=503)
+        mapping = role_store.get(sess.get("sub", "")) or {}
+        name = (mapping.get("name") or "").strip()
+        resp = qc_hub_signin.sign_in(QC_HUB_MOUNT, sess.get("sub", ""), name, sess.get("role", ""), org, dest)
+        renew_session_cookie(resp, sess)
+        return resp
 
     app.add_api_route(path.rstrip("/"), slash, methods=["GET"], include_in_schema=False, name=f"{key}_slash")
     app.add_api_route(path, page, methods=["GET"], include_in_schema=False, name=f"{key}_page")
 
 
-for _key, (_org, _dest, _title) in QC_HUB_ENTRIES.items():
-    _register_qc_hub_entry(_key, _org, _dest, _title)
+for _key, (_org, _dest) in QC_HUB_ENTRIES.items():
+    _register_qc_hub_entry(_key, _org, _dest)
 
 
 @app.get("/anderson-coverage", include_in_schema=False)
@@ -365,6 +370,69 @@ def _mount_coverage_checker() -> None:
 
 
 _mount_coverage_checker()
+
+
+QC_HUB_MOUNT = "/qc"
+QC_HUB_DIR = REPO_ROOT / "qc-hub" / "backend"
+qc_hub_signin = None  # set by _mount_qc_hub() when the Hub's dependencies are installed
+_qc_hub_vsw = None
+
+
+def _mount_qc_hub() -> None:
+    """Mount the QC Hub (qc-hub/, a FastAPI app + its built React frontend) behind this app's session
+    gate. Imported in-process, so it needs no second server, no address and no shared secret. Its data
+    (SQLite per lab, uploads) lives in qc-hub/backend/data and data-cmc unless NGS_DATA_DIR / CMC_DATA_DIR
+    say otherwise; its own settings (mail, VSWarehouse licence, shared drive) are in qc-hub/backend/.env.
+    """
+    global qc_hub_signin, _qc_hub_vsw
+    if str(QC_HUB_DIR) not in sys.path:
+        sys.path.insert(0, str(QC_HUB_DIR))
+    try:
+        from qc_hub.main import app as hub_app
+        from qc_hub import tracker_signin, vswarehouse_service
+    except Exception as e:
+        hint = ("Install backend/requirements.txt to enable it."
+                if isinstance(e, ImportError) else f"Check {QC_HUB_DIR}.")
+        print(f"[qc-hub] not mounted ({type(e).__name__}: {e}). {hint}")
+        return
+
+    async def gated_qc_hub(scope, receive, send):
+        if scope["type"] != "http":
+            await hub_app(scope, receive, send)
+            return
+        sess = read_session(Request(scope).cookies.get(COOKIE_NAME))
+        is_api = "/api/" in scope.get("path", "")
+        if not sess:
+            resp = (JSONResponse({"detail": "Please sign in."}, status_code=401) if is_api
+                    else RedirectResponse("/login"))
+            await resp(scope, receive, send)
+            return
+        if not access.can_open_section(sess.get("acc"), "qc-hub"):
+            resp = (JSONResponse({"detail": "No access to the QC Hub."}, status_code=403) if is_api
+                    else RedirectResponse(access.home_for(sess.get("role") or sess.get("acc"))))
+            await resp(scope, receive, send)
+            return
+        await hub_app(scope, receive, send)
+
+    app.mount(QC_HUB_MOUNT, gated_qc_hub, name="qc-hub")
+    qc_hub_signin, _qc_hub_vsw = tracker_signin, vswarehouse_service
+    print(f"[qc-hub] mounted at {QC_HUB_MOUNT}")
+
+
+_mount_qc_hub()
+
+
+@app.on_event("startup")
+def _qc_hub_start_vswarehouse() -> None:
+    # A mounted sub-app does not get its own startup, so the Hub's VSWarehouse service starts here.
+    if _qc_hub_vsw is not None:
+        _qc_hub_vsw.start()
+
+
+@app.on_event("shutdown")
+def _qc_hub_stop_vswarehouse() -> None:
+    if _qc_hub_vsw is not None:
+        _qc_hub_vsw.stop()
 
 
 def _start_cmc_sample_tracking_alerts() -> None:

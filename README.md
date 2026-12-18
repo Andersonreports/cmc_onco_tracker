@@ -33,8 +33,7 @@ Current trackers (all under **Bioinfo Trackers**, `/bioinfo/`, unless noted):
 |---|---|---|---|
 | CMC ONCO Tracker (section: `cmc`) | `/cmc-onco/` | gated static page; all data/mail lives client-side in `apps_script/Code.gs` (a separate Google Apps Script Web App) | `frontend/cmc-onco.html` |
 | Germline Exome Sample Tracker | `/exome-tracker/` | own FastAPI router + MySQL, `backend/exome_api.py` / `backend/exome_roles.py` | `frontend/exome-tracker/index.html` |
-| Germline QC Hub | `/germline-qc/` | separate FastAPI app (NGS QC Hub); this app signs a 60-second hand-off token and redirects to its `/sso` route (`QC_HUB_URL`, `QC_HUB_SSO_SECRET`) | none |
-| QC Hub module (section `qc-hub`, `/qc-hub/`): NGS QC Hub `/germline-qc/`, NGS VSWarehouse Monitor `/vsw-ngs/`, CMC QC Hub `/germline-qc-cmc/`, CMC VSWarehouse Monitor `/vsw-cmc/` | same hand-off as above; the token also carries the lab (`org`) and `dest`. Admin sees all four cards. Anderson Primary Team / Team Lead get the two NGS cards; `cmc-primary` / `cmc-lead` get the two CMC cards (and keep CMC ONCO, Exome, Clinical History, CMC Sample Tracking, Coverage); `qc-wetlab` / `cmc-wetlab` go straight into their Hub | none |
+| QC Hub module (section `qc-hub`, `/qc-hub/`, a card inside Bioinfo Trackers) | `/qc-hub/` → four cards: NGS QC Hub `/germline-qc/`, NGS VSWarehouse Monitor `/vsw-ngs/`, CMC QC Hub `/germline-qc-cmc/`, CMC VSWarehouse Monitor `/vsw-cmc/` | the Germline Exome QC Hub **copied into this repo** (`qc-hub/`: FastAPI `qc_hub` package + React frontend + VSWarehouse Node service) and mounted in-process at `/qc` behind the session gate, like the Coverage Checker. No second server, no login of its own: opening a card calls `qc_hub.tracker_signin.sign_in()` with the person's tracker role, which starts the Hub's internal session in the right lab (NGS = Anderson, CMC = Ranipet) | `qc-hub/frontend/` |
 | Clinical History Tracker | `/clinical-history/` | gated static page, no server API of its own | `frontend/clinical-history.html` |
 | CMC Sample Tracking | `/cmc-sample-tracking/` | own FastAPI router, `backend/cmc_sample_tracking_api.py` / `backend/cmc_sample_tracking.py` (Google Sheets read, SMTP mail, daily TAT-alert cron) | `frontend/cmc-sample-tracking.html` |
 | Coverage Checker (section: `anderson`) | `/anderson-coverage/` | separate Flask/WSGI app in `anderson-coverage/`, mounted in-process behind the session gate | (its own app) |
@@ -185,3 +184,14 @@ so old pre-role stored values keep working). Admins manage per-user roles at
   behavior, running in-process instead of as a second server. That repo's
   own README explains the port and keeps its Node backend as a reference
   implementation / fallback standalone deployment.
+
+
+## QC Hub (`qc-hub/`)
+
+The Germline Exome QC Hub lives in this repo and runs inside this server (`/qc`). Roles: admin sees all four cards and is Bioinfo Head in the Hub; Anderson Primary Team / Team Lead get the NGS cards (Primary Team Head / Primary Team in the Hub); `cmc-primary` / `cmc-lead` get the CMC cards; `qc-wetlab` / `cmc-wetlab` go straight into their lab's Hub as Wet Lab. A role only opens its own lab's Hub. Team Member has no QC Hub access. Only admin / Primary Team / Primary Team Head / Bioinfo Head may open the VSWarehouse Monitors.
+
+- **Settings and data** stay on the machine, git-ignored: `qc-hub/backend/.env` (mail, VSWarehouse licence and sheet ids, shared-drive path `NGS_EXPORT_DIR`), `qc-hub/backend/data` (NGS) and `data-cmc` (CMC), or wherever `NGS_DATA_DIR` / `CMC_DATA_DIR` point.
+- **Python packages** are in `backend/requirements.txt`. **VSWarehouse Monitor** also needs Node.js and `cd qc-hub/backend/vswarehouse && npm install`.
+- **Frontend**: the built files in `qc-hub/frontend/dist` are committed (there is no Node build step here). After changing `qc-hub/frontend/src`, run `cd qc-hub/frontend && npm install && npm run build` and commit `dist`.
+- **Tests**: from `qc-hub/backend`, `python -m unittest discover -s tests`.
+- If the Hub's packages are missing the tracker still starts; the log says `[qc-hub] not mounted` and the cards answer 503.
