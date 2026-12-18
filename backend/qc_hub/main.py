@@ -3,7 +3,6 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from .database import Base, engines
@@ -101,15 +100,14 @@ app.include_router(dashboard.router)
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "qc-hub" / "dist"
 
 if FRONTEND_DIST.exists():
-    app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
-
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
         # An unknown /api/... address must be a real 404. Answering it with the web page and a
         # 200 made a missing endpoint look like a successful (but corrupt) file download.
         if full_path == "api" or full_path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not found")
-        candidate = FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
+        # Serves the built files (index.html, the JS and CSS next to it). Only files inside dist.
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        if full_path and candidate.is_file() and FRONTEND_DIST.resolve() in candidate.parents:
             return FileResponse(candidate)
         return FileResponse(FRONTEND_DIST / "index.html")

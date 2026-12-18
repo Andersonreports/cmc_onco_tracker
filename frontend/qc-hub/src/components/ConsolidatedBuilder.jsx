@@ -280,10 +280,12 @@ function stepStatus(state, s, preDone) {
   return "todo";
 }
 
-// Stage pictures, one per step id (assets/stages/<id>.png).
+// Stage pictures, one per step id. They live in the tracker's shared pictures folder
+// (frontend/exome-tracker/assets/qc-hub-stage-<id>.png), not inside this app's build, so they are
+// plain addresses here rather than imports.
 const STAGE_IMG = Object.fromEntries(
-  Object.entries(import.meta.glob("../assets/stages/*.png", { eager: true, import: "default" }))
-    .map(([path, url]) => [path.split("/").pop().replace(".png", ""), url]),
+  ["checklist", "checklist_sheet", "fastp", "hs_metrics", "index_verification", "md5_verification", "review", "sample_info", "vcf_qc"]
+    .map((id) => [id, `/exome-tracker/assets/qc-hub-stage-${id}.png`]),
 );
 
 /** Stage timeline: a circle with the stage's picture per stage, a corner badge with its number (matching
