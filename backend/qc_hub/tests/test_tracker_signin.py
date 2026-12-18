@@ -1,5 +1,5 @@
 """Tracker -> QC Hub sign-in (runs in-process inside the tracker). Uses a throwaway data folder,
-never the real database. Run from backend/:  <python> -m unittest discover -s qc_hub_tests -v"""
+never the real database. Run from backend/:  <python> -m unittest discover -s qc_hub/tests -t . -v"""
 import os
 import tempfile
 _tmp = tempfile.mkdtemp()

@@ -1,7 +1,7 @@
 """Internal VSWarehouse Token Monitor service.
 
 The token monitor's logic (usage CSV parsing, live Google Sheet reading, reconciliation,
-PDF report) is the original Node code, kept in backend/vswarehouse. The backend starts it as a
+PDF report) is the original Node code, kept in backend/qc_hub/vswarehouse. The backend starts it as a
 loopback-only child process guarded by a random per-start token, and the routes in
 routers/vswarehouse.py are the only way to reach it — after login, and always with the
 organization taken from the authenticated session.
@@ -16,9 +16,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .config import BASE_DIR
+from .config import PKG_DIR
 
-SERVICE_DIR = BASE_DIR / "vswarehouse"
+SERVICE_DIR = PKG_DIR / "vswarehouse"
 # A pinned VSW_PORT is honored when set; otherwise the service binds a fresh
 # loopback port on every start. Nothing external talks to the Node service
 # directly — the FastAPI proxy reaches it over 127.0.0.1 with a per-start token —
@@ -48,13 +48,13 @@ def start() -> None:
         print("VSWarehouse: Node.js not found on PATH — token monitor disabled.")
         return
     if not (SERVICE_DIR / "node_modules").is_dir():
-        print("VSWarehouse: run `npm install` in backend/vswarehouse — token monitor disabled.")
+        print("VSWarehouse: run `npm install` in backend/qc_hub/vswarehouse — token monitor disabled.")
         return
     _port = _pick_port()
     _base_url = f"http://127.0.0.1:{_port}"
     env = dict(os.environ, VSW_PORT=str(_port), VSW_INTERNAL_TOKEN=_TOKEN)
     env.setdefault("VSW_DATA_DIR", str(SERVICE_DIR / "data"))
-    _log = open(BASE_DIR / "vswarehouse.log", "ab")
+    _log = open(PKG_DIR / "vswarehouse.log", "ab")
     _proc = subprocess.Popen([node, "server.js"], cwd=SERVICE_DIR, env=env, stdout=_log, stderr=_log)
     print(f"VSWarehouse: token monitor starting on 127.0.0.1:{_port}.")
 

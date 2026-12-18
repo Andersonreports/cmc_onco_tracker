@@ -379,9 +379,9 @@ _qc_hub_vsw = None
 
 
 def _mount_qc_hub() -> None:
-    """Mount the QC Hub (backend/qc_hub/, a FastAPI app + its built React frontend in frontend/qc-hub/) behind this app's session
+    """Mount the QC Hub (backend/qc_hub/, everything of it in that one folder, plus its built React frontend in frontend/qc-hub/) behind this app's session
     gate. Imported in-process, so it needs no second server, no address and no shared secret. Its data
-    (SQLite per lab, uploads) lives in backend/qc-hub-data and qc-hub-data-cmc unless NGS_DATA_DIR / CMC_DATA_DIR
+    (SQLite per lab, uploads) lives in backend/qc_hub/data and data-cmc unless NGS_DATA_DIR / CMC_DATA_DIR
     say otherwise; its own settings (mail, VSWarehouse licence, shared drive) are in backend/.env.
     """
     global qc_hub_signin, _qc_hub_vsw

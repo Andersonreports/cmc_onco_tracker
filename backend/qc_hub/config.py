@@ -4,13 +4,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent.parent  # the tracker's backend/ folder
+BASE_DIR = Path(__file__).resolve().parent.parent  # the tracker's backend/ folder (holds the shared .env)
+PKG_DIR = Path(__file__).resolve().parent  # backend/qc_hub/: everything of the QC Hub lives in here
 # A backend/.env file (not committed) is the normal way to set
 # the SMTP_* variables below without exporting them by hand before every start.
 load_dotenv(BASE_DIR / ".env")
 # Override with NGS_DATA_DIR to point a second instance (e.g. a throwaway one used
 # only to verify a change) at its own database and uploads, instead of the real one.
-DATA_DIR = Path(os.environ["NGS_DATA_DIR"]) if os.environ.get("NGS_DATA_DIR") else BASE_DIR / "qc-hub-data"
+DATA_DIR = Path(os.environ["NGS_DATA_DIR"]) if os.environ.get("NGS_DATA_DIR") else PKG_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 from .tenancy import ORG_IDS, DEFAULT_ORG, current_org  # noqa: E402

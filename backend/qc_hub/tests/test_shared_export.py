@@ -1,5 +1,5 @@
 """Approved documents are copied to the shared drive (NGS_EXPORT_DIR), one folder per run.
-Run from backend/:  .venv/Scripts/python -m unittest discover -s qc_hub_tests -v"""
+Run from backend/:  .venv/Scripts/python -m unittest discover -s qc_hub/tests -t . -v"""
 import os
 os.environ["NGS_EXPORT_DIR"] = ""  # tests never write to the real shared drive (backend/.env); set before app loads
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 from qc_hub import shared_export
-from qc_hub_tests import test_approval_workflow as base
+from qc_hub.tests import test_approval_workflow as base
 
 
 def _att(path: Path, name: str, minutes: int):
