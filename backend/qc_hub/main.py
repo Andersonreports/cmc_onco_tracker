@@ -97,7 +97,7 @@ app.include_router(qc_report.router)
 app.include_router(vswarehouse.router)
 app.include_router(dashboard.router)
 
-FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "qc-hub" / "dist"
+FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "qc-hub"  # the built files
 
 if FRONTEND_DIST.exists():
     @app.get("/{full_path:path}")

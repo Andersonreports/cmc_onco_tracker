@@ -452,8 +452,8 @@ _start_cmc_sample_tracking_alerts()
 
 class AssetFiles(StaticFiles):
     async def get_response(self, path, scope):
-        # frontend/qc-hub/ is the QC Hub's React project (source, node_modules, build); it is served only
-        # through the gated /qc mount, never as plain static files.
+        # frontend/qc-hub/ holds the QC Hub's built screens; they are served only through the gated /qc mount,
+        # never as plain static files.
         if path.replace("\\", "/").startswith("qc-hub/") or path in ("", "."):
             from starlette.responses import PlainTextResponse
             return PlainTextResponse("Not found", status_code=404)

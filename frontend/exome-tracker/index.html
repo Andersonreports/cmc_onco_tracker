@@ -2842,7 +2842,10 @@ const INDICATIONAL_REMARKS = [
   'Under Clinician Review',
   'Data Mining Done',
   'Report Finalised',
+  'Reason for TAT delay :',
 ];
+// Remarks that are a prefix the user completes by typing (e.g. "Reason for TAT delay : History not available").
+const PREFIX_REMARKS = ['Reason for TAT delay :'];
 const REMARK_FILTER_OPTIONS = [...FUNCTIONAL_REMARKS, ...INDICATIONAL_REMARKS];
 
 // True when a row's remark satisfies a chosen remark-status filter value. The
@@ -4650,9 +4653,11 @@ function applyRemarkPreset() {
   const sel = document.getElementById('rf-remark-preset');
   const ta = document.getElementById('rf-remarks');
   if (!sel || !ta || !sel.value) return;
-  ta.value = sel.value;
+  const prefix = PREFIX_REMARKS.includes(sel.value);
+  ta.value = prefix ? sel.value + ' ' : sel.value;
   sel.value = '';
   ta.focus();
+  if (prefix) ta.setSelectionRange(ta.value.length, ta.value.length);
 }
 
 // Fills the table "Status" filters with the remark options. Assigned/Released
@@ -6407,7 +6412,7 @@ function updateRelCount() {
   if (el) el.textContent = getFilteredTableData('released').length;
 }
 
-const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text', 'client','received_date','tat','rep_exp','cnv_status','_status','_overdue_days','pri_rev'];
+const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text','remarks','client','received_date','tat','rep_exp','cnv_status','_status','_overdue_days','pri_rev'];
 
 function getOverdueRows() {
   const today = new Date(); today.setHours(0,0,0,0);

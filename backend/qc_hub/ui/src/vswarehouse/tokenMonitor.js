@@ -3,9 +3,10 @@
 // the Germline UI) and talks only to /api/vswarehouse/*, where the organization comes from
 // the signed-in session — never from the page — so CMC and NGS data cannot mix.
 import { authHeaders, clearSession } from '../api';
+import { PREFIX } from '../orgs';
 
 async function vfetch(path, opts = {}) {
-  const res = await fetch(`/api/vswarehouse${path}`, {
+  const res = await fetch(`${PREFIX}/api/vswarehouse${path}`, {
     ...opts,
     headers: { ...authHeaders(), ...(opts.headers || {}) },
   });
@@ -158,7 +159,7 @@ $('month-filter').addEventListener('change', (e) => {
 function renderHeader(latest, source) {
   const orgNameEl = $('org-name');
   orgNameEl.textContent =
-    source === 'excel' ? 'Live from Google Sheet' : latest.orgName || moduleMeta.label;
+    source === 'excel' ? 'Live from Google Sheet' : latest.orgName || moduleMeta?.label || "VSWarehouse";
 }
 
 function renderDelta(elId, delta, { goodDirection } = {}) {
@@ -778,7 +779,7 @@ function renderOrg(org, source) {
   const sorted = org.reports;
   if (sorted.length === 0) {
     $('org-name').textContent =
-      source === 'excel' ? 'Live from Google Sheet' : moduleMeta.label;
+      source === 'excel' ? 'Live from Google Sheet' : moduleMeta?.label || "VSWarehouse";
     showEmptyDashboard(
       source === 'excel'
         ? 'No entries logged in the sheet yet.'
@@ -899,7 +900,7 @@ async function refresh() {
       const canManage = hasCsv || hasUndo || !uploadsModal.hidden;
       $('manage-btn').hidden = !canManage;
       renderOrg(
-        org || { label: moduleMeta.label, license: null, reports: [] },
+        org || { label: moduleMeta?.label || "VSWarehouse", license: null, reports: [] },
         'csv'
       );
       renderReconciliation(org, 'csv');
@@ -1233,8 +1234,8 @@ async function init() {
     showFetchError(err.message);
     return;
   }
-  $('module-title').textContent = moduleMeta.label;
-  $('open-sheet-link').href = moduleMeta.sheetUrl || '#';
+  $("module-title").textContent = moduleMeta?.label || "VSWarehouse Token Monitor";
+  $('open-sheet-link').href = moduleMeta?.sheetUrl || '#';
   setActiveSource('csv');
   refreshTimer = setInterval(refresh, 15000);
 }
