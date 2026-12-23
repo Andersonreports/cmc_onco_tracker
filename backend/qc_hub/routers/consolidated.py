@@ -117,6 +117,7 @@ def _data(d: models.ConsolidatedDraft) -> dict:
     data.setdefault("tat", {})
     data.setdefault("review", {})
     data.setdefault("status_override", {})  # {sample_id: "PASS" | "FAIL"} chosen by hand in the Checklist
+    data.setdefault("checklist_extra", {})  # {sample_id: {collected_by, received, project_file_status}} typed in the Checklist
     data.setdefault("done", {})
     data.setdefault("hs_files", [])
     data.setdefault("hs_notes", {})  # {sample_id: {status, review}} typed by hand in the HS Metrics table
@@ -348,13 +349,14 @@ def _state(run: models.Run, d: models.ConsolidatedDraft) -> dict:
             "review": _review_text(data["fastp_review"].get(s["sample_id"])),
         } for s in ordered],
         "checklist_columns": ["S.No", "Anderson_ID", "Sample_Name", "Test", "TAT", "Gen_ID", "Gender_TRF", "Gender_IGV",
-                              "Before Data", "After Data", "Q30", "1X", "20X", "ITDose status", "Repeat Expansion", "Status", "Review"],
+                              "Before Data", "After Data", "Q30", "1X", "20X", "ITDose status", "Repeat Expansion", "Status", "Review",
+                              *[h for _, h in C.CHECKLIST_EXTRA]],
         "checklist_failed": _checklist_failed_cells(ordered, data, fp_cfg, hs_cfg),
         "post_passed_only": POST_PASSED_ONLY,  # Post-processing shows only PASS samples (config.POST_PASSED_ONLY)
         "status_override": {s["sample_id"]: data["status_override"][s["sample_id"]]
                             for s in ordered if s["sample_id"] in data["status_override"]},
         "checklist": [{"sample_id": s["sample_id"], "values": row}
-                      for s, row in zip(ordered, C.checklist_rows(ordered, C.info_with_extras(data["sample_info"], _all_samples(d)), data["fastp"], data["hs"], data["tat"], data["review"]))],
+                      for s, row in zip(ordered, C.checklist_rows(ordered, C.info_with_extras(data["sample_info"], _all_samples(d)), data["fastp"], data["hs"], data["tat"], data["review"], data["checklist_extra"]))],
         "hs": [{
             "sample_id": s["sample_id"],
             "present": s["sample_id"] in data["hs"],
@@ -426,7 +428,7 @@ def _generate(run: models.Run, d: models.ConsolidatedDraft):
         review=data["review"], vcf=data["vcf"],
         fastp_status=fastp_status, fastp_reason=fastp_reason, fastp_review=data["fastp_review"],
         hs_notes=data["hs_notes"], hs_qc=hs_qc, vcf_qc=vcf_qc, hs_rules=bool(hs_cfg), vcf_rules=bool(vcf_cfg),
-        status_override=data["status_override"],
+        status_override=data["status_override"], checklist_extra=data["checklist_extra"],
     )
     problems = C.validate_generated(xlsx, ordered, frozenset(s["sample_id"] for s in ordered if not data["fastp"].get(s["sample_id"])))
     if problems:
@@ -489,7 +491,7 @@ async def upload_standard_al(
         data = _data(existing)
         ids = {s["sample_id"] for s in al["samples"]}
         # keep whatever was entered for samples that are still in the new file
-        for key in ("sample_info", "fastp", "hs", "tat", "review", "status_override"):
+        for key in ("sample_info", "fastp", "hs", "tat", "review", "status_override", "checklist_extra"):
             data[key] = {k: v for k, v in data[key].items() if k in ids}
         data["done"] = {}
         existing.data_json = json.dumps(data)
@@ -1249,6 +1251,24 @@ def _apply_checklist(db: Session, run: models.Run, body: "TatRows", user: models
                 cur[field] = v
             else:
                 cur.pop(field, None)
+        # Collected by / Received (free text) and Project file status (Yes / No): kept per sample, shown in the sheet.
+        for field, label in C.CHECKLIST_EXTRA:
+            if field not in row:
+                continue
+            v = re.sub(r"\s+", " ", str(row.get(field) or "").strip())
+            if len(v) > 200:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{label} is limited to 200 characters")
+            if field == "project_file_status" and v:
+                v = next((y for y in C.YES_NO if y.lower() == v.lower()), None)
+                if v is None:
+                    raise HTTPException(status.HTTP_400_BAD_REQUEST, "Project file status must be Yes or No")
+            mine = data["checklist_extra"].setdefault(sid, {})
+            if v:
+                mine[field] = v
+            else:
+                mine.pop(field, None)
+            if not mine:
+                data["checklist_extra"].pop(sid, None)
         if "status" in row:  # PASS / FAIL chosen by hand; empty = back to the automatic Status
             v = str(row.get("status") or "").strip().upper()
             if v not in ("", "PASS", "FAIL"):
@@ -1373,6 +1393,7 @@ def clear_stage(run_number: str, stage: str, db: Session = Depends(get_db), user
     if stage == "checklist":
         data["review"] = {}
         data["status_override"] = {}
+        data["checklist_extra"] = {}
     if stage == "hs_metrics":
         data["hs_files"] = []
         data["hs_status_override"] = {}
@@ -1584,7 +1605,7 @@ def _partial_workbook(run: models.Run, d: models.ConsolidatedDraft, sheets: list
         only_sheets=sheets, review=data["review"], vcf=data["vcf"],
         fastp_status=fastp_status, fastp_reason=fastp_reason, fastp_review=data["fastp_review"],
         hs_notes=data["hs_notes"], hs_qc=hs_qc, vcf_qc=vcf_qc, hs_rules=bool(hs_cfg), vcf_rules=bool(vcf_cfg),
-        status_override=data["status_override"],
+        status_override=data["status_override"], checklist_extra=data["checklist_extra"],
     )
     return xlsx
 
@@ -2148,6 +2169,8 @@ async def import_workbook(run_number: str, file: UploadFile = File(...), db: Ses
         data["hs_notes"].setdefault(sid, {})["review"] = text
     data["tat"].update(got["tat"])
     data["review"].update(got["review"])
+    for sid, vals in got["checklist_extra"].items():
+        data["checklist_extra"].setdefault(sid, {}).update(vals)
     if got["vcf"]:
         now = datetime.utcnow().isoformat()
         # A sample's VCF values from an earlier imported workbook are replaced, not kept as "superseded" rows.

@@ -943,8 +943,13 @@ def checklist_status(fastp_res, hs_res, hs_rules: bool, has_hs: bool, hs_manual,
     return "FAIL – " + ", ".join(failed) if failed else "PASS"
 
 
+# Hand-entered Checklist columns after Review: (key, header). "Project file status" is Yes / No.
+CHECKLIST_EXTRA = [("collected_by", "Collected by"), ("received", "Received"), ("project_file_status", "Project file status")]
+YES_NO = ("Yes", "No")
+
+
 def checklist_rows(ordered: list[dict], info: dict, fastp: dict, hs: dict, tat: dict,
-                   review: dict | None = None) -> list[list]:
+                   review: dict | None = None, extra: dict | None = None) -> list[list]:
     """Checklist values per sample (no formulas in the reference; every value is a copy)."""
     rows = []
     for i, s in enumerate(ordered, 1):
@@ -958,6 +963,7 @@ def checklist_rows(ordered: list[dict], info: dict, fastp: dict, hs: dict, tat: 
             v.get("gender_trf"), v.get("gender_igv"), before, after, a.get("q30"),
             m.get("PCT_TARGET_BASES_1X"), m.get("PCT_TARGET_BASES_20X"), v.get("itdose_status"), v.get("repeat_results"),
             gender_status(v.get("gender_trf"), v.get("gender_igv")), (review or {}).get(sid) or None,
+            *[((extra or {}).get(sid) or {}).get(k) or None for k, _ in CHECKLIST_EXTRA],
         ])
     return rows
 
@@ -1008,7 +1014,7 @@ def parse_consolidated_workbook(path: str, samples: list[dict]) -> tuple[dict, l
     by_sid = {s.lower(): s for s in sids}
     by_and = {(s["anderson_id"] or "").lower(): s["sample_id"] for s in samples if s["anderson_id"]}
     out = {k: {} for k in ("sample_info", "fastp", "fastp_review", "hs", "hs_review", "hs_status", "vcf", "tat",
-                           "review", "status")}
+                           "review", "status", "checklist_extra")}
     notes: list[str] = []
     text = lambda v: _clean(v)
 
@@ -1087,6 +1093,17 @@ def parse_consolidated_workbook(path: str, samples: list[dict]) -> tuple[dict, l
                         # Status: only PASS / FAIL… (older sheets had Match / Mismatch there, which is not a status).
                         if v and (field != "status" or v[:4].upper() in ("PASS", "FAIL")):
                             out[field][sid] = v
+                for field, _ in CHECKLIST_EXTRA:
+                    c = keys.index(_name_key(dict(CHECKLIST_EXTRA)[field])) if _name_key(dict(CHECKLIST_EXTRA)[field]) in keys else None
+                    if c is None:
+                        continue
+                    for r in rows[h + 1:]:
+                        sid = by_and.get((text(r[and_c]) or "").lower()) if and_c < len(r) else None
+                        v = text(r[c]) if sid and c < len(r) else None
+                        if v and field == "project_file_status":
+                            v = next((y for y in YES_NO if y.lower() == v.lower()), None)  # anything else is not a Yes / No
+                        if v:
+                            out["checklist_extra"].setdefault(sid, {})[field] = v
 
         # ---- BAM QC - HS metrics: the Review and Status rows
         rows = _sheet_rows(wb, match=is_hs_sheet)
@@ -1162,7 +1179,8 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
                    fastp_status: dict | None = None, fastp_reason: dict | None = None,
                    fastp_review: dict | None = None, hs_notes: dict | None = None,
                    hs_qc: dict | None = None, vcf_qc: dict | None = None, hs_rules: bool = False,
-                   vcf_rules: bool = False, status_override: dict | None = None):
+                   vcf_rules: bool = False, status_override: dict | None = None,
+                   checklist_extra: dict | None = None):
     """Returns (xlsx bytes, preview dict, formula_values dict).
     `only_sheets` (a subset of SHEET_NAMES) builds a partial workbook for the per-stage downloads:
     missing values are left blank instead of being required.
@@ -1361,10 +1379,11 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
     # Sheet order: ... 20X, Status, ITDose status, Repeat Expansion, Review (Status moved before ITDose).
     w_itdose, w_repeat = t.column_dimensions["N"].width, t.column_dimensions["O"].width
     heads = [(14, "Status", 34), (15, t.cell(1, 14).value, w_itdose), (16, t.cell(1, 15).value, w_repeat), (17, "Review", 30)]
+    heads += [(18 + i, h, 22) for i, (_, h) in enumerate(CHECKLIST_EXTRA)]
     for c, h, w in heads:
         _copy_style(t.cell(1, 15), ws.cell(1, c, h))
         ws.column_dimensions[ws.cell(1, c).column_letter].width = w
-    for r_i, (s, row) in enumerate(zip(ordered, checklist_rows(ordered, info, fastp, hs, tat, review)), 2):
+    for r_i, (s, row) in enumerate(zip(ordered, checklist_rows(ordered, info, fastp, hs, tat, review, checklist_extra)), 2):
         if fastp_status is not None:  # the sheet's Status covers every stage; the Gender views keep Match/Mismatch
             sid, v = s["sample_id"], info.get(s["sample_id"]) or {}
             row[15] = checklist_status(
@@ -1375,7 +1394,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
             row[15] = status_override[s["sample_id"]]
         if re.search(r"(^|[_\-.\s])ntc([_\-.\s\d]|$)", str(s["sample_id"]), re.IGNORECASE):
             row[15] = ""  # negative control: no Pass/Fail
-        row = row[:13] + [row[15], row[13], row[14], row[16]]
+        row = row[:13] + [row[15], row[13], row[14], row[16]] + row[17:]
         for c, val in enumerate(row, 1):
             cell = ws.cell(r_i, c, val)
             _copy_style(t.cell(2, min(c, 15)), cell, plain_fill=True)

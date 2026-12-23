@@ -3467,8 +3467,10 @@ function StatusToggle({ value, onChange, label }) {
 }
 
 const ROW_TONE = { PASS: "#10b981", FAIL: "#f43f5e", PENDING: "#f59e0b" };
-const FIELD_LABEL = { tat: "TAT", itdose_status: "ITDose", repeat_results: "Repeat Expansion", review: "Review" };
-const FIELD_HINT = { tat: "Enter TAT", itdose_status: "ITDose status", repeat_results: "Result", review: "Add a note…" };
+const FIELD_LABEL = { tat: "TAT", itdose_status: "ITDose", repeat_results: "Repeat Expansion", review: "Review",
+  collected_by: "Collected by", received: "Received", project_file_status: "Project file status" };
+const FIELD_HINT = { tat: "Enter TAT", itdose_status: "ITDose status", repeat_results: "Result", review: "Add a note…",
+  collected_by: "Name", received: "Received", project_file_status: "Select" };
 
 /** The Checklist sheet itself; while `editing`, its TAT, ITDose, Repeat Expansion and Review cells become inputs
  *  and Status an Auto / PASS / FAIL switch, with a Save bar that follows you down the page.
@@ -3486,7 +3488,8 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
   // Editable columns: TAT and Review (Checklist's own), ITDose status and Repeat Expansion (saved into Sample Info).
   const colOf = (re) => head.findIndex((h) => re.test(String(h ?? "").trim()));
   const F = { tat: head.indexOf("TAT"), review: head.indexOf("Review"),
-    itdose_status: colOf(/^itdose/i), repeat_results: colOf(/^repeat expansion/i) };
+    itdose_status: colOf(/^itdose/i), repeat_results: colOf(/^repeat expansion/i),
+    collected_by: colOf(/^collected by$/i), received: colOf(/^received$/i), project_file_status: colOf(/^project file status$/i) };
   const EDIT_FIELDS = Object.keys(F).filter((k) => F[k] >= 0);
   const A = head.indexOf("Anderson_ID");
   const S = head.indexOf("Status");
@@ -3698,11 +3701,19 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
             return (
               <td key={c} style={lead(c)} className={`p-0 border-b border-slate-100 ${dirty ? "bg-amber-50" : bg} ${fz(c)}`}>
                 <div className="relative">
+                  {f === "project_file_status" ? (
+                    <select data-nav={f} data-i={i} aria-label={`${FIELD_LABEL[f]} of ${row[A] ?? sid}`} value={valueOf(sid, f)}
+                      onChange={(e) => setField(sid, f, e.target.value)}
+                      className={`w-full min-w-[9rem] bg-transparent px-2 py-1.5 text-xs outline-none ring-1 ring-inset focus:bg-white focus:ring-2 focus:ring-brand-500 ${dirty ? "ring-amber-300" : "ring-slate-200"}`}>
+                      <option value="">—</option><option>Yes</option><option>No</option>
+                    </select>
+                  ) : (
                   <input data-nav={f} data-i={i} placeholder={FIELD_HINT[f]} aria-label={`${FIELD_LABEL[f]} of ${row[A] ?? sid}`}
                     className={`w-full bg-transparent ${f === "review" ? "min-w-[16rem]" : f === "tat" ? "min-w-[6rem]" : "min-w-[9rem]"} px-2.5 py-1.5 text-xs outline-none ring-1 ring-inset placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 ${dirty ? "ring-amber-300" : "ring-slate-200"}`}
                     maxLength={f === "review" ? 500 : f === "tat" ? 50 : 200} value={valueOf(sid, f)}
                     onKeyDown={(e) => onCellKey(e, f, i)}
                     onChange={(e) => setField(sid, f, e.target.value)} />
+                  )}
                   {dirty && <span title="Changed, not saved yet" className="pointer-events-none absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-amber-500" />}
                 </div>
               </td>

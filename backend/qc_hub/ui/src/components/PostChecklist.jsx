@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { Alert, Icon, Spinner } from "./ui";
 import { ChecklistOnly } from "./ConsolidatedBuilder";
+import ChecklistTracker from "./ChecklistTracker";
 
 /** Status of the Checklist stage for a run, from the consolidated runs list. */
 function checklistState(item) {
@@ -17,6 +18,7 @@ export default function PostChecklist({ refreshKey }) {
   const [error, setError] = useState(null);
   const [q, setQ] = useState("");
   const [run, setRun] = useState(null);
+  const [mode, setMode] = useState("checklist"); // checklist | tracker (the Checklist tracker has its own run list)
   const [actionsSlot, setActionsSlot] = useState(null); // run header's right side: the Checklist's Edit / Download buttons
   // Unsaved Checklist edits: ask before going back to the run list.
   const dirty = useRef(false);
@@ -54,7 +56,24 @@ export default function PostChecklist({ refreshKey }) {
     );
   }
 
+  const modes = (
+    <div role="tablist" aria-label="Checklist options" className="inline-flex gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-slate-200">
+      {[["checklist", "Checklist", "table"], ["tracker", "Checklist tracker", "listChecks"]].map(([id, label, icon]) => (
+        <button key={id} type="button" role="tab" aria-selected={mode === id} onClick={() => setMode(id)}
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${mode === id ? "bg-white text-brand-800 shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:text-brand-800"}`}>
+          <Icon name={icon} size={15} className={mode === id ? "text-brand-600" : "text-slate-400"} />{label}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (mode === "tracker") {
+    return <div className="space-y-4">{modes}<ChecklistTracker refreshKey={refreshKey} /></div>;
+  }
+
   return (
+    <div className="space-y-4">
+    {modes}
     <section className="card overflow-hidden">
       <header className="p-4 sm:p-5 flex flex-wrap items-center gap-3 border-b border-slate-200">
         <div className="flex-1 min-w-[10rem]">
@@ -95,5 +114,6 @@ export default function PostChecklist({ refreshKey }) {
         </ul>
       )}
     </section>
+    </div>
   );
 }

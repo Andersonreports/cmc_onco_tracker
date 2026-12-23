@@ -306,6 +306,18 @@ export const api = {
     get: (stage) => request(`/api/consolidated/qc-rules/${encodeURIComponent(stage)}`),
     save: (stage, config) => request(`/api/consolidated/qc-rules/${encodeURIComponent(stage)}`, { method: "PUT", json: { config } }),
   },
+  // Post-processing → Checklist tracker (who did each step of the checklist) and Checklist automation (the form as PDF).
+  checklistTracker: {
+    base: (run) => `/api/runs/${encodeURIComponent(run)}/consolidated/checklist-tracker`,
+    get(run) { return request(this.base(run)); },
+    save(run, body) { return request(this.base(run), { method: "PUT", json: body }); },
+    upload(run, file) {
+      const form = new FormData();
+      form.append("file", file);
+      return request(`${this.base(run)}/upload`, { method: "POST", form });
+    },
+    forms(run) { return request(`${this.base(run)}/form`); },
+  },
   consolidated: {
     base: (run) => `/api/runs/${encodeURIComponent(run)}/consolidated`,
     get(run) { return request(this.base(run)); },
@@ -731,6 +743,27 @@ export async function downloadTatSheet(runNumber) {
     throw new Error(msg);
   }
   const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `${runNumber}_TAT.xlsx`;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** The filled-in checklist form (two pages per sample) as one PDF: { sample_ids? } -> the file. */
+export async function downloadChecklistPdf(runNumber, sampleIds) {
+  const res = await fetch(`${BASE}/api/runs/${encodeURIComponent(runNumber)}/consolidated/checklist-tracker/pdf`, {
+    method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ sample_ids: sampleIds ?? null }),
+  });
+  if (!res.ok) {
+    let msg = "Could not build the checklist PDF.";
+    try { const d = await res.json(); if (typeof d.detail === "string") msg = d.detail; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `${runNumber}_Checklist.pdf`;
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url;

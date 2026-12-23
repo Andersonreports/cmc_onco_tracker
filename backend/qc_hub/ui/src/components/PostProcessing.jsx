@@ -26,19 +26,22 @@ export default function PostProcessing({ sections, active, onChange }) {
   const navRef = useRef(null);
   const tabRefs = useRef({});
   const [pill, setPill] = useState(null);
+  // Keyed on the tab's id, not the `current` object: `sections` is rebuilt on every app render (e.g. the
+  // notification poll), and re-running this scrolled the page back up to the tab bar while reading a run.
+  const currentId = current?.id;
   useLayoutEffect(() => {
     const nav = navRef.current;
-    if (!nav || !current) return undefined;
+    if (!nav || !currentId) return undefined;
     const measure = () => {
-      const el = tabRefs.current[current.id];
+      const el = tabRefs.current[currentId];
       if (el) setPill({ left: el.offsetLeft, width: el.offsetWidth });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(nav);
-    tabRefs.current[current.id]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    tabRefs.current[currentId]?.scrollIntoView({ block: "nearest", inline: "nearest" });
     return () => ro.disconnect();
-  }, [current, sections.length]);
+  }, [currentId, sections.length]);
 
   if (!current) return null;
 
