@@ -324,6 +324,11 @@ export const api = {
       [].concat(files).forEach((f) => form.append(stage === "sample_info" ? "file" : "files", f));
       return request(`${this.base(run)}/stages/${stage}/upload`, { method: "POST", form });
     },
+    uploadSampleDetails(run, file) {
+      const form = new FormData();
+      form.append("file", file);
+      return request(`${this.base(run)}/stages/sample_info/details/upload`, { method: "POST", form });
+    },
     uploadGender(run, file) {
       const form = new FormData();
       form.append("file", file);
@@ -367,6 +372,8 @@ export const api = {
     reopen(run, stage) { return request(`${this.base(run)}/stages/${stage}/reopen`, { method: "POST" }); },
     clear(run, stage) { return request(`${this.base(run)}/stages/${stage}/data`, { method: "DELETE" }); },
     preview(run) { return request(`${this.base(run)}/preview`); },
+    summary(run) { return request(`${this.base(run)}/summary`); },
+    saveSummary(run, texts) { return request(`${this.base(run)}/summary`, { method: "PUT", json: { texts } }); },
     reopenRun(run) { return request(`${this.base(run)}/reopen`, { method: "POST" }); },
     removeSamples(run, sampleIds, reason) {
       return request(`${this.base(run)}/samples/remove`, { method: "POST", json: { sample_ids: sampleIds, reason } });
@@ -684,6 +691,35 @@ export async function downloadChecklistSubset(runNumber, which) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/** The Checklist as a PDF: `print` opens it in a new tab (the viewer's Print button), otherwise it is saved.
+ *  which: "all" | "passed" | "failed". */
+export async function checklistPdf(runNumber, which = "all", print = false) {
+  const tab = print ? window.open("", "_blank") : null;
+  try {
+    const res = await fetch(`${BASE}/api/runs/${encodeURIComponent(runNumber)}/consolidated/checklist/pdf?which=${which}`, { headers: authHeaders() });
+    if (!res.ok) {
+      let msg = "Could not build the Checklist PDF.";
+      try { const d = await res.json(); if (typeof d.detail === "string") msg = d.detail; } catch { /* ignore */ }
+      throw new Error(msg);
+    }
+    const url = URL.createObjectURL(await res.blob());
+    if (tab) {
+      tab.location.href = url;
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${runNumber}_checklist${which === "all" ? "" : "_" + which}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (e) {
+    if (tab) tab.close();
+    throw e;
+  }
 }
 
 /** Download a run's TAT sheet (e.g. "SURFSeq - RUN -143B.xlsx"). */

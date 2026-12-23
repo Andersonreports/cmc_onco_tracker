@@ -27,6 +27,14 @@ const INFO_COLUMNS = [
   { key: "date", label: "Date", date: true },
 ];
 
+// Optional details shown in the sample popup only; the table and export keep the workbook's core columns.
+const DETAIL_COLUMNS = [
+  { key: "repeatexpansion", label: "Repeat Expansion" },
+  { key: "samplereceivedate", label: "Sample Receive Date", date: true },
+  { key: "rawdatareceivedate", label: "Raw Data Receive Date", date: true },
+  { key: "tat", label: "TAT" },
+];
+
 const FASTP_FIELDS = [
   { key: "reads", label: "Number of Reads" },
   { key: "size", label: "Size of Reads" },
@@ -1685,7 +1693,7 @@ export function SampleModal({ row, colFor, idCol, metrics, canEditQC, saving, on
         <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-3 sm:space-y-4">
           <Section icon="clipboard" title="Sample Information">
             <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 gap-2.5">
-              {INFO_COLUMNS.map((c) => {
+              {[...INFO_COLUMNS, ...DETAIL_COLUMNS].map((c) => {
                 const v = info(c.key, c);
                 return (
                   <Field key={c.key} label={c.label}>

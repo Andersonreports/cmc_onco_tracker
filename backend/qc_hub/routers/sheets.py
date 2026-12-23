@@ -10,7 +10,7 @@ from fastapi.responses import Response, StreamingResponse
 from fpdf import FPDF
 from sqlalchemy.orm import Session
 
-from .. import models, schemas
+from .. import consolidated as C, models, schemas
 from ..database import get_db
 from ..deps import get_current_user
 from ..sheet_ingest import sync_run_qc, ingest_consolidated_excel, list_sheet_names, looks_like_excel, read_sample_metrics, _name_key
@@ -268,6 +268,14 @@ _INFO_FIELDS = [
     ("Gen_ID", "genid"), ("Test", "test"), ("Client", "client"),
     ("Gender_TRF", "gendertrf"), ("Gender_IGV", "genderigv"), ("Date", "date"),
 ]
+# Optional details: the sheet's own column when it has one, else what the run's builder draft holds
+# (Standard AL columns or the details upload).
+_DETAIL_FIELDS = [
+    ("Repeat Expansion", "repeat_results", ("repeatexpansionresults", "repeatexpansion", "results")),
+    ("Sample Receive Date", "sample_received", ("samplereceivedate",)),
+    ("Raw Data Receive Date", "raw_received", ("rawdatareceivedate",)),
+    ("TAT", "tat", ("tat",)),
+]
 _FASTP_FIELDS = [("Number of Reads", "reads"), ("Size of Reads", "size"), ("Q30", "q30"), ("Total Data Generated", "total")]
 
 
@@ -402,6 +410,19 @@ def sample_report_pdf(
         raw = cells.get(by_key.get(key), "")
         info.append((label, _pdf_date(raw) if key == "date" else str(raw or "").strip()))
     sample_id = next((v for k, v in info if k == "Sample_ID"), "")
+
+    draft = db.query(models.ConsolidatedDraft).filter(models.ConsolidatedDraft.run_id == sheet.run_id).first()
+    held = {}
+    if draft is not None:
+        try:
+            held = C.info_with_extras(json.loads(draft.data_json or "{}").get("sample_info") or {},
+                                      json.loads(draft.samples_json or "{}")).get(sample_id) or {}
+        except Exception:
+            held = {}
+    for label, field, names in _DETAIL_FIELDS:
+        raw = next((cells.get(by_key[n]) for n in names if by_key.get(n) and str(cells.get(by_key[n]) or "").strip()), None)
+        raw = raw if raw is not None else held.get(field)
+        info.append((label, _pdf_date(raw) if field.endswith("received") else str(raw or "").strip()))
 
     fastp = hs = None
     hs_order: list = []

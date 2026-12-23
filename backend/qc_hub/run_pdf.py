@@ -10,6 +10,9 @@ Recreates the run's results deck that the Primary Team used to assemble by hand:
   6. Fastp comparison .................... Fastp sheet of the approved consolidated Excel
   7. HS Metrics .......................... HS-metrics sheet of the approved consolidated Excel
 
+A "QC Summary" page follows the title: per stage (Fastp, HS metrics, Gender) how many samples pass and
+fail and why, and the overall QC result (qc_summary.py, from the approved consolidated Excel).
+
 Only samples that have FastQC output in BOTH folders are reported; the rest are left out and
 listed in the analysis. Only folders the user uploaded are read (no network share); the
 finished PDF is stored on the run.
@@ -26,9 +29,10 @@ import openpyxl
 from fpdf import FPDF
 
 from . import consolidated as C
-from . import validation
+from . import qc_summary, validation
 from .fastp_scripts import thresholds as FT
-from .sheet_ingest import _cell_value, _find_sheet, _name_key, read_sample_metrics
+from .tenancy import current_org
+from .sheet_ingest import _cell_value, _find_sheet, _name_key, hs_id_row, is_hs_sheet, read_sample_metrics
 
 QUALITY_SAMPLES = 4  # samples given Before/After per-base quality pages, picked at random
 
@@ -189,6 +193,10 @@ def _sample_info(path: str) -> list[dict]:
                 "gen_id": validation._col(keys, r, "genid"),
                 "gender_trf": validation._col(keys, r, "gendertrf"),
                 "gender_igv": validation._col(keys, r, "genderigv"),
+                "repeat_results": validation._col(keys, r, "repeatexpansionresults", "repeatexpansion", "results"),
+                "sample_received": validation._col(keys, r, "samplereceivedate"),
+                "raw_received": validation._col(keys, r, "rawdatareceivedate"),
+                "tat": validation._col(keys, r, "tat"),
             })
         # Fastp sheet title, e.g. "Surfseq Run-135A FASTP comparison": platform + run label.
         title = None
@@ -201,6 +209,76 @@ def _sample_info(path: str) -> list[dict]:
         return out, title
     finally:
         wb.close()
+
+
+def _stage_statuses(path: str) -> dict:
+    """The Status columns of the approved consolidated Excel, as the builder wrote them (hand-edited ones included):
+    fastp {Sample_ID: text} (Fastp sheet), hs {Sample_ID: text} (the Status row of the HS sheet),
+    checklist {Gen_ID key / Anderson ID key: text} (Checklist sheet - the Gender stage's Status)."""
+    out: dict = {"fastp": {}, "hs": {}, "checklist": {}}
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        keys, rows = validation._table(wb, lambda k: k == "fastp", "sampleid")
+        for r in rows:
+            sid, st = validation._col(keys, r, "sampleid"), validation._col(keys, r, "status")
+            if sid and st:
+                out["fastp"][str(sid)] = str(st).strip()
+        keys, rows = validation._table(wb, lambda k: k == "checklist", "andersonid")
+        for r in rows:
+            st = validation._col(keys, r, "status")
+            if not st:
+                continue
+            for col in ("genid", "andersonid"):
+                v = validation._col(keys, r, col)
+                if v:
+                    out["checklist"][_name_key(v)] = str(st).strip()
+        ws = _find_sheet(wb, is_hs_sheet)
+        if ws is not None:
+            grid = [list(r) for r in ws.iter_rows(values_only=True)]
+            start = next((i for i, r in enumerate(grid) if any(_name_key(c) == "genomesize" for c in r[:3] if c is not None)), None)
+            if start:
+                label_col = next(j for j, c in enumerate(grid[start][:3]) if c is not None and _name_key(c) == "genomesize")
+                ids = hs_id_row(grid, start, label_col)
+                row = next((r for r in grid[start:] if label_col < len(r) and _name_key(r[label_col]) == "status"), None)
+                if row:
+                    for j, sid in enumerate(ids):
+                        sid = _cell_value(sid)
+                        if sid and j != label_col and j < len(row) and _cell_value(row[j]):
+                            out["hs"][str(sid)] = str(_cell_value(row[j])).strip()
+    finally:
+        wb.close()
+    return out
+
+
+def _vcf_qc(path: str) -> tuple[list, dict]:
+    """The VCF QC sheet of the approved consolidated Excel: headers after Gen_ID, and {Sample_ID: {header: value}}.
+    Columns with no value in any row are left out."""
+    wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+    try:
+        ws = _find_sheet(wb, lambda k: k == "vcfqc")
+        if ws is None:
+            return [], {}
+        grid = [list(r) for r in ws.iter_rows(values_only=True)]
+    finally:
+        wb.close()
+    hdr = next((i for i, r in enumerate(grid) if any(_name_key(c) == "sampleid" for c in r if c is not None)), None)
+    if hdr is None:
+        return [], {}
+    heads = [str(c).strip() if c is not None else "" for c in grid[hdr]]
+    gen = next((j for j, h in enumerate(heads) if _name_key(h) == "genid"), 3)
+    sid_col = next(j for j, h in enumerate(heads) if _name_key(h) == "sampleid")
+    cols = [j for j in range(gen + 1, len(heads)) if heads[j]]
+    rows = {}
+    for r in grid[hdr + 1:]:
+        sid = _cell_value(r[sid_col]) if sid_col < len(r) else None
+        if sid:
+            rows[str(sid)] = {heads[j]: _cell_value(r[j]) if j < len(r) else None for j in cols}
+    cols = [j for j in cols if any(v.get(heads[j]) is not None for v in rows.values())]
+    return [heads[j] for j in cols], rows
+
+
+def _is_fail(text) -> bool:
+    return str(text or "").strip().lower().startswith("fail")
 
 
 def _platform_label(fastp_title, run_number: str) -> tuple[str, str]:
@@ -225,8 +303,13 @@ class Plan:
     fastp: dict = field(default_factory=dict)
     hs: dict = field(default_factory=dict)
     hs_metrics: list = field(default_factory=list)
+    statuses: dict = field(default_factory=lambda: {"fastp": {}, "hs": {}, "checklist": {}})
+    vcf_head: list = field(default_factory=list)           # VCF QC sheet headers after Gen_ID (Status last, if any)
+    vcf: dict = field(default_factory=dict)                # sample_id -> {header: value}
+    qc_summary: dict | None = None                         # qc_summary.build(); None when it could not be built
     platform: str = ""
     label: str = ""
+    org: str = ""                                          # short lab name shown in the title ("CMC" / "Anderson")
     quality_samples: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -268,7 +351,7 @@ def analyse(run_number: str, excel_path: str, seed: int | None = None,
     for v in (before, after):
         if v not in (None, UPLOADED):
             raise PdfError("Upload the Before and After fastp folders from your computer.")
-    plan = Plan(run_number=run_number)
+    plan = Plan(run_number=run_number, org=ORG_LABELS.get(current_org.get(), ""))
     dirs = {}
     for side in ("before", "after"):
         d = staging_dir(run_number, side)
@@ -283,6 +366,18 @@ def analyse(run_number: str, excel_path: str, seed: int | None = None,
     metrics = read_sample_metrics(excel_path)
     plan.fastp, plan.hs, plan.hs_metrics = metrics["fastp"], metrics["hs"], metrics["hs_metrics"]
     plan.platform, plan.label = _platform_label(fastp_title, run_number)
+    try:
+        plan.statuses = _stage_statuses(excel_path)
+    except Exception as e:  # noqa: BLE001 - the Status columns are an extra; the tables still print without them
+        plan.warnings.append(f"The Status columns were left out: {e}")
+    try:
+        plan.vcf_head, plan.vcf = _vcf_qc(excel_path)
+    except Exception as e:  # noqa: BLE001 - the VCF table is an extra; the rest of the PDF prints without it
+        plan.warnings.append(f"The VCF QC table was left out: {e}")
+    try:
+        plan.qc_summary = qc_summary.build(excel_path)
+    except Exception as e:  # noqa: BLE001 - the summary page is an extra; never stop the PDF for it
+        plan.warnings.append(f"The QC summary page was left out: {e}")
 
     before_files = scan_folder(before_dir, after=False, warnings=plan.warnings)
     after_files = scan_folder(after_dir, after=True, warnings=plan.warnings)
@@ -339,9 +434,13 @@ def analyse(run_number: str, excel_path: str, seed: int | None = None,
     return plan
 
 
+ORG_LABELS = {"cmc": "CMC", "ngs": "Anderson"}
+
+
 def title_of(plan: Plan) -> str:
     plat = f" {plan.platform}" if plan.platform else ""
-    return f"Run{plan.label}_Exome sample{plat} Results"
+    lab = f"{plan.org} - " if plan.org else ""
+    return f"{lab}Run{plan.label}_Exome sample{plat} Results"
 
 
 # --------------------------------------------------------------------------- PDF
@@ -355,6 +454,7 @@ BOTTOM = PAGE_H - 10.0
 def _t(v) -> str:
     """Built-in fonts are Latin-1 only."""
     text = "" if v is None else str(v)
+    text = text.replace("\u2013", "-").replace("\u2014", "-").replace("\u2265", ">=").replace("\u2264", "<=").replace("\u2018", "'").replace("\u2019", "'")
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
@@ -444,17 +544,120 @@ def _table(pdf, title, header_rows, rows, widths, font_size=7.0, row_h=4.4, row_
             y += row_h
 
 
+def _summary_pages(pdf, plan: Plan):
+    """QC Summary: pass / fail per stage with the reason of each failure, then the overall result."""
+    qs = plan.qc_summary
+    if not qs:
+        return
+    ov = qs["overall"]
+    # Stage table first, then one block per stage that has failures.
+    items = [("band", "Run QC summary")]
+    items += [("sentence", st["sentence"]) for st in qs["stages"]]
+    items += [("sentence", ov["sentence"], True), ("gap",)]
+    items.append(("head", ["Stage", "Pass", "Fail", "Incomplete"]))
+    for st in qs["stages"]:
+        if st["applicable"]:
+            items.append(("stage", [st["heading"], st["passed"], st["failed"], st["pending"] or ""], st["failed"] > 0))
+        else:
+            items.append(("stage", [st["heading"], (st["missing"] or [st["note"]])[0] or "No data", "", ""], False))
+    items.append(("stage", ["Overall QC (all stages)", ov["pass"], ov["fail"], ""], ov["fail"] > 0))
+    items.append(("gap",))
+    for st in qs["stages"]:
+        if not (st["failures"] or st["incomplete"] or st["missing"]):
+            continue
+        items.append(("band", f'{st["heading"]}: {st["failed"]} failed' + (f' - {st["pending"]} incomplete' if st["pending"] else "")))
+        items += [("row", f["sample"], f["reason"], (200, 30, 30)) for f in st["failures"]]
+        items += [("row", f["sample"], f["reason"], (150, 110, 0)) for f in st["incomplete"]]
+        items += [("note", m) for m in st["missing"]]
+        items.append(("gap",))
+    verdict = {"PASS": "PASS", "FAIL": "FAIL", "PENDING": "INCOMPLETE"}.get(ov["verdict"], ov["verdict"])
+    items.append(("band", f'Overall QC: {ov["pass"]} of {ov["total"]} samples pass, {ov["fail"]} fail - run result {verdict}'))
+    if ov["failing_stages"]:
+        items.append(("note", "Failing stages: " + ", ".join(ov["failing_stages"])))
+
+    row_h, w, LINE_H = 4.8, PAGE_W - 2 * MARGIN, 3.9
+    col = [w * 0.40, w * 0.20, w * 0.20, w * 0.20]
+    first, y, page_no = True, BOTTOM + 1, 0
+    for it in items:
+        need = row_h if it[0] != "gap" else 3
+        if it[0] == "sentence":
+            pdf.set_font("Helvetica", "B" if len(it) > 2 else "", 10)
+            need = max(row_h, len(pdf.multi_cell(w - 6, 4.6, _t(it[1]), dry_run=True, output="LINES")) * 4.6 + 1.2)
+        if it[0] == "row":  # a long reason wraps onto more lines
+            pdf.set_font("Helvetica", "", 8.5)
+            lines = pdf.multi_cell(w * 0.78 - 1.2, LINE_H, _t(it[2]), dry_run=True, output="LINES")
+            need = max(row_h, len(lines) * LINE_H + 1.0)
+        if y + need > BOTTOM:
+            _slide(pdf, "QC Summary" if page_no == 0 else "QC Summary (continued)")
+            page_no += 1
+            y = TOP - 4
+        kind = it[0]
+        pdf.set_font("Helvetica", "", 8.5)
+        if kind == "head":
+            x = MARGIN
+            for t, cw in zip(it[1], col):
+                _cell(pdf, x, y, cw, row_h, t, fill=YELLOW, bold=True)
+                x += cw
+        elif kind == "stage":
+            x = MARGIN
+            for j, (t, cw) in enumerate(zip(it[1], col)):
+                _cell(pdf, x, y, cw, row_h, t, bold=j == 0, align="L" if j == 0 else "C",
+                      color=(200, 30, 30) if it[2] and j == 2 else (0, 0, 0))
+                x += cw
+        elif kind == "band":
+            _cell(pdf, MARGIN, y, w, row_h, it[1], fill=HEADER_GREEN, bold=True, align="L")
+        elif kind == "row":
+            _cell(pdf, MARGIN, y, w * 0.22, need, it[1], align="L")
+            pdf.rect(MARGIN + w * 0.22, y, w * 0.78, need)
+            pdf.set_text_color(*it[3])
+            pdf.set_xy(MARGIN + w * 0.22 + 0.6, y + 0.4)
+            pdf.multi_cell(w * 0.78 - 1.2, LINE_H, _t(it[2]), align="L")
+            pdf.set_text_color(0, 0, 0)
+        elif kind == "sentence":
+            pdf.set_font("Helvetica", "B" if len(it) > 2 else "", 10)
+            pdf.set_xy(MARGIN + 3, y + 0.6)
+            pdf.multi_cell(w - 6, 4.6, _t("- " + it[1] if len(it) == 2 else it[1]), align="L")
+        elif kind == "note":
+            pdf.set_xy(MARGIN, y)
+            pdf.set_font("Helvetica", "I", 8.5)
+            pdf.cell(w, row_h, _fit_text(pdf, it[1], w), align="L")
+        y += need
+
+
 def _gender_pages(pdf, plan: Plan):
-    heads = ["S.No", "Sample_ID", "Sample_Name", "Description", "Gen_ID", "Gender_TRF", "Gender_IGV"]
-    rows = [[i, s["sample_id"], s["sample_name"], s["description"], s["gen_id"], s["gender_trf"], s["gender_igv"]]
+    heads = ["S.No", "Sample_ID", "Sample_Name", "Description", "Gen_ID", "Gender_TRF", "Gender_IGV", "Status"]
+    ck = plan.statuses.get("checklist", {})
+
+    def status_of(s):  # the Checklist Status of the sample (Gen_ID, then Anderson ID)
+        return next((ck[k] for k in (_name_key(s["gen_id"]) if s["gen_id"] else None, _name_key(s["description"]) if s["description"] else None) if k in ck), "")
+
+    rows = [[i, s["sample_id"], s["sample_name"], s["description"], s["gen_id"], s["gender_trf"], s["gender_igv"], status_of(s)]
             for i, s in enumerate(plan.samples, 1)]
 
     def mismatch(i, j, row):  # same rule as the Checklist / validation
         if j in (5, 6) and C.gender_status(row[5], row[6]) == "Mismatch":
             return (200, 30, 30)
+        if j == 7 and _is_fail(row[7]):
+            return (200, 30, 30)
         return None
 
-    _table(pdf, "Gender Table", [[(h, 1) for h in heads]], rows, [12, 42, 92, 38, 50, 26, 26], cell_color=mismatch)
+    _table(pdf, "Gender Table", [[(h, 1) for h in heads]], rows, [12, 40, 80, 36, 46, 24, 24, 56], cell_color=mismatch)
+
+
+def _day(v) -> str:
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", str(v or ""))
+    return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else _fmt(v)
+
+
+def _details_pages(pdf, plan: Plan):
+    keys = ("repeat_results", "sample_received", "raw_received", "tat")
+    if not any(s.get(k) for s in plan.samples for k in keys):
+        return
+    heads = ["S.No", "Sample_ID", "Sample_Name", "Gen_ID", "Repeat Expansion", "Sample Receive Date", "Raw Data Receive Date", "TAT"]
+    rows = [[i, s["sample_id"], s["sample_name"], s["gen_id"], _fmt(s.get("repeat_results")),
+             _day(s.get("sample_received")), _day(s.get("raw_received")), _fmt(s.get("tat"))]
+            for i, s in enumerate(plan.samples, 1)]
+    _table(pdf, "Sample Details", [[(h, 1) for h in heads]], rows, [12, 40, 80, 46, 40, 34, 36, 30])
 
 
 def _heatmap_pages(pdf, plan: Plan, side: str):
@@ -546,21 +749,63 @@ def _fastp_pages(pdf, plan: Plan):
         b, a = fp.get("before") or {}, fp.get("after") or {}
         rows.append([i, s["sample_id"], s["sample_name"], s["gen_id"],
                      b.get("reads"), b.get("size"), b.get("q30"), b.get("total"),
-                     a.get("reads"), a.get("size"), a.get("q30"), a.get("total")])
+                     a.get("reads"), a.get("size"), a.get("q30"), a.get("total"),
+                     plan.statuses.get("fastp", {}).get(s["sample_id"], "")])
         try:
             res = FT.evaluate(cfg, a) if cfg and a and not _is_ntc(s["sample_id"], s.get("gen_id")) else None
         except Exception:
             res = None
-        if res and res.get("pass") is False:
+        if (res and res.get("pass") is False) or _is_fail(rows[-1][12]):
             failing.add(i - 1)
     plat = f"{plan.platform} " if plan.platform else ""
-    header = [[(f"{plat}Run-{plan.label} FASTP comparison", 12)],
-              [("", 4), ("BEFORE FASTP", 4), ("AFTER FASTP", 4)],
+    header = [[(f"{plat}Run-{plan.label} FASTP comparison", 13)],
+              [("", 4), ("BEFORE FASTP", 4), ("AFTER FASTP", 4), ("", 1)],
               [(h, 1) for h in ("S_NO", "Sample_ID", "Sample_Name", "Genid") +
-               ("NUMBER OF READS", "SIZE OF READS", "Q30", "TOTAL DATA") * 2]]
+               ("NUMBER OF READS", "SIZE OF READS", "Q30", "TOTAL DATA") * 2 + ("Status",)]]
     _table(pdf, f"RUN {plan.label} Exome FASTP Comparison", header, rows,
-           [9, 33, 66, 36] + [24, 21, 22, 20] * 2, font_size=6.5, row_h=4.2,
+           [9, 33, 38, 30] + [25, 20, 19, 18] * 2 + [44], font_size=6.5, row_h=4.2,
            cell_color=lambda i, j, row: (200, 30, 30) if i in failing and j >= 8 else None)
+
+
+def _vcf_value(v) -> str:
+    if isinstance(v, bool) or v is None:
+        return _fmt(v)
+    if isinstance(v, int) or (isinstance(v, float) and v.is_integer() and abs(v) >= 1000):
+        return f"{int(v):,}"
+    return _fmt(v)
+
+
+def _two_lines(text: str) -> tuple[str, str]:
+    words = text.split()
+    best = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))), default=0)
+    return (" ".join(words[:best]), " ".join(words[best:])) if best else ("", text)
+
+
+def _vcf_pages(pdf, plan: Plan):
+    heads = plan.vcf_head
+    if not heads or not any(plan.vcf.get(s["sample_id"]) for s in plan.samples):
+        return
+    status_head = next((h for h in heads if _name_key(h) == "status"), None)
+    values = [h for h in heads if h != status_head]
+    per_table = 7 if status_head else 8
+    count = max(1, -(-len(values) // per_table))
+    per_table = -(-len(values) // count) if values else 1
+    chunks = [values[i:i + per_table] for i in range(0, len(values), per_table)] or [[]]
+    plat = f"{plan.platform} " if plan.platform else ""
+    for n, chunk in enumerate(chunks, 1):
+        cols = chunk + ([status_head] if status_head else [])
+        top = ("", "", "", "", *[_two_lines(h)[0] for h in cols])
+        bottom = ("S_NO", "Sample_ID", "Sample_Name", "Genid", *[_two_lines(h)[1] for h in cols])
+        rows = []
+        for i, s in enumerate(plan.samples, 1):
+            v = plan.vcf.get(s["sample_id"]) or {}
+            rows.append([i, s["sample_id"], s["sample_name"], s["gen_id"]] + [_vcf_value(v.get(h)) for h in cols])
+        w = (PAGE_W - 2 * MARGIN - 110) / max(len(cols), 1)
+        title = f"{plat}Run-{plan.label} VCF QC" + (f" ({n}/{len(chunks)})" if len(chunks) > 1 else "")
+        status_at = 4 + len(cols) - 1 if status_head else None
+        _table(pdf, title, [[(t, 1) for t in top], [(t, 1) for t in bottom]], rows,
+               [9, 33, 38, 30] + [min(w, 34)] * len(cols), font_size=6.5, row_h=4.2,
+               cell_color=lambda i, j, row: (200, 30, 30) if j == status_at and _is_fail(row[j]) else None)
 
 
 def _hs_pages(pdf, plan: Plan):
@@ -574,7 +819,7 @@ def _hs_pages(pdf, plan: Plan):
     per_page = 10
     label_w = 52.0
     col_w = (PAGE_W - 2 * MARGIN - label_w) / per_page
-    n_rows = len(plan.hs_metrics) + 1
+    n_rows = len(plan.hs_metrics) + 2  # + the Status row
     row_h = min(3.6, (BOTTOM - TOP) / n_rows)
     fs = min(6.0, row_h * 1.75)
     plat = f"{plan.platform} " if plan.platform else ""
@@ -597,6 +842,11 @@ def _hs_pages(pdf, plan: Plan):
             for k, sid in enumerate(chunk):
                 _cell(pdf, x0 + label_w + k * col_w, y, col_w, row_h, _fmt(plan.hs[sid].get(metric)), fill=hl)
             y += row_h
+        _cell(pdf, x0, y, label_w, row_h, "Status", fill=HEADER_GREEN, bold=True)
+        for k, sid in enumerate(chunk):
+            st = plan.statuses.get("hs", {}).get(sid, "")
+            _cell(pdf, x0 + label_w + k * col_w, y, col_w, row_h, st, fill=HEADER_GREEN, bold=True,
+                  color=(200, 30, 30) if _is_fail(st) else (0, 0, 0))
 
 
 def build_pdf(plan: Plan) -> bytes:
@@ -611,15 +861,18 @@ def build_pdf(plan: Plan) -> bytes:
     pdf.set_xy(MARGIN, 48)
     pdf.multi_cell(PAGE_W - 2 * MARGIN, 15, _t(f"{title_of(plan)}\n({date.today():%d.%m.%Y})"), align="C")
 
+    _summary_pages(pdf, plan)
     _gender_pages(pdf, plan)
+    _details_pages(pdf, plan)
     _heatmap_pages(pdf, plan, "before")
     _heatmap_pages(pdf, plan, "after")
     _quality_pages(pdf, plan)
     _fastp_pages(pdf, plan)
     _hs_pages(pdf, plan)
+    _vcf_pages(pdf, plan)
     return bytes(pdf.output())
 
 
 def file_name(plan: Plan) -> str:
-    safe = re.sub(r"[^\w.\-]+", "_", title_of(plan)).strip("_")
+    safe = re.sub(r"[^\w.\-]+", "_", title_of(plan)).replace("_-_", "_").strip("_")
     return f"{safe}_{date.today():%d.%m.%Y}.pdf"

@@ -50,10 +50,11 @@ def _col(keys, row, *names):
     return None
 
 
-def _stage(sid, status, reasons=None, summary=""):
+def _stage(sid, status, reasons=None, summary="", counts=None):
+    """`counts` = {"pass", "fail", "pending"} samples, for the stage-wise run summary (qc_summary.py)."""
     reasons = reasons or []
     return {"id": sid, "title": TITLES[sid], "status": status, "summary": summary,
-            "reasons": reasons[:MAX_REASONS], "reason_count": len(reasons)}
+            "reasons": reasons[:MAX_REASONS], "reason_count": len(reasons), "counts": counts}
 
 
 def _id_key(v) -> str:
@@ -156,7 +157,7 @@ def evaluate_workbook(path: str) -> dict:
             fastp = _stage("fastp", "pending", [{"sample": "—", "reason": "Fastp sheet is missing or has no samples"}])
         else:
             fastp = _stage("fastp", "fail" if bad else ("pending" if pend else "pass"), reasons,
-                           f"{ok} pass · {bad} fail · {pend} incomplete")
+                           f"{ok} pass · {bad} fail · {pend} incomplete", {"pass": ok, "fail": bad, "pending": pend})
 
         # ---- Checklist (gender match)
         keys, rows = _table(wb, lambda k: k == "checklist", "andersonid")
@@ -186,7 +187,7 @@ def evaluate_workbook(path: str) -> dict:
             checklist = _stage("checklist", "pending", [{"sample": "—", "reason": "Checklist sheet is missing"}])
         else:
             checklist = _stage("checklist", "mismatch" if mism else ("pending" if pend else "pass"), reasons,
-                               f"{ok} match · {mism} mismatch · {pend} pending")
+                               f"{ok} match · {mism} mismatch · {pend} pending", {"pass": ok, "fail": mism, "pending": pend})
 
         # ---- HS metrics
         hs_cfg = QR.active("hs_metrics", m["hs"])
@@ -215,7 +216,11 @@ def evaluate_workbook(path: str) -> dict:
 
     stages = [{"sample_info": sample_info, "fastp": fastp, "checklist": checklist, "hs_metrics": hs, "vcf_qc": vcf}[s]
               for s in ORDER]
-    return {"version": VERSION, "overall": overall(stages), "stages": stages,
+    # Final per-sample Overall QC = the Checklist Status (hand-edited statuses included), NTC left out.
+    final = [str(v).strip().upper() for k, v in ck.items() if not is_ntc(k, _label(k, names))]
+    overall_counts = {"pass": sum(v.startswith("PASS") for v in final), "fail": sum(v.startswith("FAIL") for v in final),
+                      "total": len(final)} if final else None
+    return {"version": VERSION, "overall": overall(stages), "stages": stages, "overall_counts": overall_counts,
             "failing_stages": [s["title"] for s in stages if s["status"] in ("fail", "mismatch")],
             "failed_samples": failed_samples(stages, names)}
 
@@ -271,7 +276,8 @@ def _rule_stage(sid, cfg, values_by_sample, names, ck=None, stage_name="", force
         else:
             pend += 1
         reasons.append({"sample": who, "reason": "; ".join(parts) or res["label"], "kind": "fail" if res["key"] == "fail" else "pending", "sid": str(s)})
-    return _stage(sid, "fail" if bad else ("pending" if pend else "pass"), reasons, f"{ok} pass · {bad} fail · {pend} incomplete")
+    return _stage(sid, "fail" if bad else ("pending" if pend else "pass"), reasons, f"{ok} pass · {bad} fail · {pend} incomplete",
+                  {"pass": ok, "fail": bad, "pending": pend})
 
 
 def overall(stages: list[dict]) -> str:

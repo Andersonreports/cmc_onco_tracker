@@ -8,6 +8,7 @@ const ICON_PATHS = {
   x: "M6 6l12 12M18 6L6 18",
   upload: "M12 16V4M7 9l5-5 5 5M5 20h14",
   download: "M12 4v12M7 11l5 5 5-5M5 20h14",
+  printer: "M7 9V3h10v6 M7 17H4v-7h16v7h-3 M7 14h10v7H7z",
   bell: "M12 2a5 5 0 0 0-5 5v3.3c0 1.2-2 3.2-2 3.7h14c0-.5-2-2.5-2-3.7V7a5 5 0 0 0-5-5z M9.5 17a2.5 2.5 0 0 0 5 0",
   file: "M7 2.5h6l5 5v14h-12z M13 2.5v5h5 M9.5 12h5 M9.5 15.5h5",
   folder: "M3 6.5a1.5 1.5 0 0 1 1.5-1.5h4.2l2 2.2h8.8a1.5 1.5 0 0 1 1.5 1.5v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z",
@@ -239,6 +240,13 @@ export function sampleTypes(...texts) {
 }
 /** Background class for the sample-name cell ("" for PB / unknown). */
 export const sampleTypeCell = (name, id) => TYPE_CELL[sampleTypes(name, id)[0]] || "";
+
+/** The sample's type for a table column: its AF / CVS / POC badge(s), or a plain PB. */
+export function SampleTypeLabel({ name, id }) {
+  const types = sampleTypes(name, id);
+  if (!types.length) return <span className="text-xs font-bold text-slate-500">PB</span>;
+  return <span className="inline-flex gap-1"><SampleTypeChips name={name} id={id} /></span>;
+}
 
 export function SampleTypeChips({ name, id, className = "" }) {
   return sampleTypes(name, id).map((t) => (

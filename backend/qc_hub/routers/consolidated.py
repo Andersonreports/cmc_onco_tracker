@@ -24,6 +24,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
+from .. import checklist_pdf as CP
 from .. import consolidated as C
 from .. import models
 from .. import qc_rules as QR
@@ -353,7 +354,7 @@ def _state(run: models.Run, d: models.ConsolidatedDraft) -> dict:
         "status_override": {s["sample_id"]: data["status_override"][s["sample_id"]]
                             for s in ordered if s["sample_id"] in data["status_override"]},
         "checklist": [{"sample_id": s["sample_id"], "values": row}
-                      for s, row in zip(ordered, C.checklist_rows(ordered, data["sample_info"], data["fastp"], data["hs"], data["tat"], data["review"]))],
+                      for s, row in zip(ordered, C.checklist_rows(ordered, C.info_with_extras(data["sample_info"], _all_samples(d)), data["fastp"], data["hs"], data["tat"], data["review"]))],
         "hs": [{
             "sample_id": s["sample_id"],
             "present": s["sample_id"] in data["hs"],
@@ -420,7 +421,7 @@ def _generate(run: models.Run, d: models.ConsolidatedDraft):
     hs_qc = {s["sample_id"]: _hs_eval(hs_cfg, data, s["sample_id"]) for s in ordered}
     vcf_qc = {s["sample_id"]: _vcf_eval(vcf_cfg, data, s["sample_id"]) for s in ordered}
     xlsx, preview, _ = C.build_workbook(
-        d.standard_al_path, ordered, data["sample_info"], data["fastp"], data["hs"], data["tat"],
+        d.standard_al_path, ordered, C.info_with_extras(data["sample_info"], _all_samples(d)), data["fastp"], data["hs"], data["tat"],
         al.get("run_label"), al.get("platform"), run.run_number,
         review=data["review"], vcf=data["vcf"],
         fastp_status=fastp_status, fastp_reason=fastp_reason, fastp_review=data["fastp_review"],
@@ -618,6 +619,14 @@ async def upload_sample_info(run_number: str, file: UploadFile = File(...), db: 
     return await _sample_info_upload(run_number, file, db, user)
 
 
+@router.post("/stages/sample_info/details/upload")
+async def upload_sample_details(run_number: str, file: UploadFile = File(...), db: Session = Depends(get_db),
+                                user: models.User = Depends(primary)):
+    """An Excel with any of Repeat Expansion, Sample Receive Date, Raw Data Receive Date and TAT (plus Sample_ID /
+    Anderson ID / Gen_ID to match the rows): fills only those details, whatever the Standard AL had."""
+    return await _sample_info_upload(run_number, file, db, user, only=list(C.EXTRA_FIELDS))
+
+
 @router.post("/stages/checklist/gender/upload")
 async def upload_gender(run_number: str, file: UploadFile = File(...), db: Session = Depends(get_db),
                         user: models.User = Depends(primary)):
@@ -656,6 +665,12 @@ async def _sample_info_upload(run_number, file, db, user, only=None):
                 data["gender_snapshots"].pop(sid, None)  # a new file without pictures: drop the old names
         cur = data["sample_info"].setdefault(sid, {})
         cur.update({k: v for k, v in vals.items() if v is not None})
+    if only == list(C.EXTRA_FIELDS):
+        labels = {k: h for k, h, _r in C.SAMPLE_INFO_FIELDS}
+        counts = {k: sum(1 for v in matched.values() if v.get(k)) for k in C.EXTRA_FIELDS}
+        found = [f"{labels[k]}: {n}" for k, n in counts.items() if n]
+        notes = [("Values found - " + ", ".join(found) + ".") if found else
+                 "None of Repeat Expansion, Sample Receive Date, Raw Data Receive Date or TAT was found in this file."] + notes
     _invalidate(data, *(() if only else ("sample_info",)))
     data["done"]["checklist"] = False
     _save(db, d, data, user)
@@ -1082,7 +1097,7 @@ def download_vcf(run_number: str, db: Session = Depends(get_db), user: models.Us
     vcf_cfg = _vcf_cfg(data)
     vcf_qc = {s["sample_id"]: _vcf_eval(vcf_cfg, data, s["sample_id"]) for s in ordered}
     xlsx, _, _ = C.build_workbook(
-        d.standard_al_path, ordered, data["sample_info"], data["fastp"], data["hs"], data["tat"],
+        d.standard_al_path, ordered, C.info_with_extras(data["sample_info"], _all_samples(d)), data["fastp"], data["hs"], data["tat"],
         al.get("run_label"), al.get("platform"), run.run_number, only_sheets=["VCF QC"], vcf=data["vcf"],
         vcf_qc=vcf_qc, vcf_rules=bool(vcf_cfg))
     save_export(xlsx, f"{run.run_number}_VCF_QC.xlsx", run.run_number)
@@ -1460,6 +1475,62 @@ def preview(run_number: str, db: Session = Depends(get_db), user: models.User = 
     return pv
 
 
+def _workbook_summary(run: models.Run, d: models.ConsolidatedDraft) -> dict:
+    """The generated (unedited) stage-wise summary of the workbook as it would be generated now."""
+    import os
+    import tempfile
+    from .. import qc_summary
+    xlsx, _ = _generate(run, d)
+    fd, path = tempfile.mkstemp(suffix=".xlsx")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(xlsx)
+        return qc_summary.build(path)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+@router.get("/summary")
+def qc_summary_of_workbook(run_number: str, db: Session = Depends(get_db), user: models.User = Depends(readers)):
+    """Stage-wise QC summary (Fastp / HS metrics / Gender pass-fail with reasons, overall QC) of the workbook
+    as it would be generated now — the Summary tab of Review & submit — with any wording edited by hand."""
+    from .. import qc_summary
+    run = _run(db, run_number)
+    d = _draft(db, run)
+    return qc_summary.apply_edits(_workbook_summary(run, d), _data(d).get("summary_edits"))
+
+
+class SummaryEditBody(BaseModel):
+    texts: Dict[str, str]  # {stage id or "overall": sentence}; empty or equal to the generated one = back to generated
+
+
+@router.put("/summary")
+def edit_qc_summary(run_number: str, body: SummaryEditBody, db: Session = Depends(get_db), user: models.User = Depends(readers)):
+    """Saves the summary wording edited by hand. Only the text changes — no QC value, status or stage is touched,
+    so it is allowed also after the Excel was submitted. The PDF and the report mail use the edited wording."""
+    from .. import qc_summary
+    run = _run(db, run_number)
+    d = _draft(db, run)
+    auto = _workbook_summary(run, d)
+    current = {st["id"]: st["sentence"] for st in auto["stages"]} | {"overall": auto["overall"]["sentence"]}
+    data = _data(d)
+    edits = dict(data.get("summary_edits") or {})
+    for key, text in body.texts.items():
+        if key not in current:
+            continue
+        text = " ".join(text.split())[:1500]
+        if not text or text == current[key]:
+            edits.pop(key, None)
+        else:
+            edits[key] = {"text": text, "base": current[key]}
+    data["summary_edits"] = edits
+    _save(db, d, data, user)
+    return qc_summary.apply_edits(auto, edits)
+
+
 @router.get("/download")
 def download(run_number: str, db: Session = Depends(get_db), user: models.User = Depends(readers)):
     run = _run(db, run_number)
@@ -1508,7 +1579,7 @@ def _partial_workbook(run: models.Run, d: models.ConsolidatedDraft, sheets: list
     hs_qc = {s["sample_id"]: _hs_eval(hs_cfg, data, s["sample_id"]) for s in ordered}
     vcf_qc = {s["sample_id"]: _vcf_eval(vcf_cfg, data, s["sample_id"]) for s in ordered}
     xlsx, _, _ = C.build_workbook(
-        d.standard_al_path, ordered, data["sample_info"], data["fastp"], data["hs"], data["tat"],
+        d.standard_al_path, ordered, C.info_with_extras(data["sample_info"], _all_samples(d)), data["fastp"], data["hs"], data["tat"],
         al.get("run_label"), al.get("platform"), run.run_number,
         only_sheets=sheets, review=data["review"], vcf=data["vcf"],
         fastp_status=fastp_status, fastp_reason=fastp_reason, fastp_review=data["fastp_review"],
@@ -1545,6 +1616,26 @@ def _checklist_subset(db: Session, run_number: str, failed: bool) -> Response:
     save_export(buf.getvalue(), name, run.run_number)
     return Response(buf.getvalue(), media_type=XLSX_TYPE,
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.get("/checklist/pdf")
+def checklist_pdf(run_number: str, which: str = "all", download: bool = False,
+                  db: Session = Depends(get_db), user: models.User = Depends(readers)):
+    """The Checklist as a printable PDF: every sample, or only those that passed / failed Build QC.
+    Opened in the browser's PDF viewer for printing, or saved with download=true."""
+    if which not in ("all", "passed", "failed"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "which must be all, passed or failed")
+    run = _run(db, run_number)
+    xlsx = _partial_workbook(run, _draft(db, run), ["Checklist"])
+    label = {"all": "Checklist", "passed": "Checklist - passed samples", "failed": "Checklist - failed samples"}[which]
+    try:
+        pdf = CP.build(xlsx, f"{run.run_number} {label}", which)
+    except Exception as e:
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"The Checklist PDF could not be built: {e}")
+    name = f"{run.run_number}_checklist{'' if which == 'all' else '_' + which}.pdf"
+    save_export(pdf, name, run.run_number)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'{"attachment" if download else "inline"}; filename="{name}"'})
 
 
 @router.get("/failed/download")

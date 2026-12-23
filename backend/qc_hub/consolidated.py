@@ -42,7 +42,13 @@ SAMPLE_INFO_FIELDS = [
     ("repeat_results", "Repeat Expansion - Results", False),
     ("repeat_invalid", "Repeat Expansion - Invalid Genotype", False),
     ("date", "Date", False),
+    ("sample_received", "Sample Receive Date", False),
+    ("raw_received", "Raw Data Receive Date", False),
+    ("tat", "TAT", False),
 ]
+DATE_FIELDS = (("date", "Date"), ("sample_received", "Sample Receive Date"), ("raw_received", "Raw Data Receive Date"))
+# Optional details: read from whatever file carries them (Standard AL, Sample Info file, or their own upload).
+EXTRA_FIELDS = ["repeat_results", "sample_received", "raw_received", "tat"]
 FIELD_KEYS = [f[0] for f in SAMPLE_INFO_FIELDS]
 # header aliases accepted when matching an uploaded Sample-Info table
 FIELD_ALIASES = {
@@ -52,6 +58,9 @@ FIELD_ALIASES = {
     "repeat_results": ["repeatexpansionresults", "results", "repeatexpansion"],
     "repeat_invalid": ["invalidgenotype", "repeatexpansioninvalidgenotype"],
     "date": ["date"],
+    "sample_received": ["samplereceivedate", "samplereceiveddate", "samplereceived", "samplereceivedon"],
+    "raw_received": ["rawdatareceivedate", "rawdatareceiveddate", "rawdatareceived", "rawdatareceivedon"],
+    "tat": ["tat", "andersontat"],
 }
 
 FASTP_PARTS = ("reads", "size", "q30")
@@ -385,6 +394,9 @@ def parse_standard_al(path: str) -> dict:
         raise StageError("No RAW Excel sample table found in this file.")
     c_name, c_id, c_and = cols.get("sampleid"), cols["sampleidgs"], cols["andersonid"]
     c_note = next((i for k, i in cols.items() if i > c_and and k not in ("",)), None)
+    # Optional columns the RAW Excel may carry: Repeat Expansion, receive dates, TAT.
+    c_extra = {fk: next((cols[a] for a in FIELD_ALIASES[fk] if a in cols and a != "results"), None) for fk in EXTRA_FIELDS}
+    extras = {}
     samples, seen, problems = [], {}, []
     for row in ws.iter_rows(min_row=header_row + 1, values_only=True):
         if not any(v is not None and str(v).strip() for v in row):
@@ -400,6 +412,9 @@ def parse_standard_al(path: str) -> dict:
         seen[sid] = True
         note = _clean(row[8]) if len(row) > 8 else None  # column I: free-text note
         samples.append({"sample_id": sid, "sample_name": get(c_name), "anderson_id": get(c_and), "note": note})
+        got = {fk: get(ci) for fk, ci in c_extra.items() if get(ci)}
+        if got:
+            extras[sid] = got
     if problems:
         raise StageError("The RAW Excel table has problems.", problems)
     if not samples:
@@ -411,6 +426,7 @@ def parse_standard_al(path: str) -> dict:
     m_plat = re.search(r"Platform[-\s]*([A-Za-z]+)", text)
     return {
         "samples": samples,
+        "extras": extras,
         "run_label": m_label.group(1) if m_label else None,
         "platform": m_plat.group(1) if m_plat else None,
     }
@@ -576,9 +592,10 @@ def validate_sample_info(samples: list[dict], info: dict) -> tuple[list[str], li
             if g in gens:
                 errors.append(f"Duplicate Gen_ID '{g}' ({gens[g]} and {s['sample_id']})")
             gens[g] = s["sample_id"]
-        d = v.get("date")
-        if d and not _parse_date(d):
-            errors.append(f"{s['sample_id']}: Date '{d}' is not a valid date (use YYYY-MM-DD or DD-MM-YYYY)")
+        for dkey, dhead in DATE_FIELDS:
+            d = v.get(dkey)
+            if d and not _parse_date(d):
+                errors.append(f"{s['sample_id']}: {dhead} '{d}' is not a valid date (use YYYY-MM-DD or DD-MM-YYYY)")
         if not v.get("gender_igv") and not v.get("gender_trf"):
             warnings.append(f"{s['sample_id']}: no gender recorded (left blank)")
     return errors, warnings[:30]
@@ -850,6 +867,32 @@ def gender_status(trf, igv) -> str:
     return "Match" if a == b else "Mismatch"
 
 
+_SAMPLE_TYPES = ("AF", "CVS", "POC")
+
+
+def info_with_extras(info: dict, al: dict) -> dict:
+    """Sample Info plus the optional details (Repeat Expansion, receive dates, TAT) found in the Standard AL;
+    a value from Sample Info or from the details upload wins over the Standard AL's."""
+    extras = (al or {}).get("extras") or {}
+    if not extras:
+        return info
+    out = {sid: dict(v) for sid, v in info.items()}
+    for sid, vals in extras.items():
+        cur = out.setdefault(sid, {})
+        for k, v in vals.items():
+            if not cur.get(k):
+                cur[k] = v
+    return out
+
+
+def sample_type(*texts) -> str:
+    """AF, CVS or POC when the sample name / Anderson ID carries that tag as a word; any other sample is PB.
+    Same rule as the Hub's sample-type chips (ui.jsx sampleTypes)."""
+    s = " ".join(str(t or "") for t in texts)
+    found = [t for t in _SAMPLE_TYPES if re.search(rf"(^|[^a-z]){t}([^a-z]|$)", s, re.I)]
+    return ", ".join(found) or "PB"
+
+
 def sample_overall(fastp_res, hs_res, hs_rules: bool, has_hs: bool, vcf_res, trf, igv) -> str:
     """Per-sample PASS / FAIL / PENDING, by the same rules as the run's automatic validation."""
     fail = pend = False
@@ -911,7 +954,7 @@ def checklist_rows(ordered: list[dict], info: dict, fastp: dict, hs: dict, tat: 
         before = total_gb(b["reads"], b["size"]) if b.get("reads") and b.get("size") else None
         after = total_gb(a["reads"], a["size"]) if a.get("reads") and a.get("size") else None
         rows.append([
-            i, s["anderson_id"], s["sample_name"], v.get("test"), tat.get(sid) or None, v.get("gen_id"),
+            i, s["anderson_id"], s["sample_name"], v.get("test"), tat.get(sid) or v.get("tat") or None, v.get("gen_id"),
             v.get("gender_trf"), v.get("gender_igv"), before, after, a.get("q30"),
             m.get("PCT_TARGET_BASES_1X"), m.get("PCT_TARGET_BASES_20X"), v.get("itdose_status"), v.get("repeat_results"),
             gender_status(v.get("gender_trf"), v.get("gender_igv")), (review or {}).get(sid) or None,
@@ -1142,32 +1185,60 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
     plat = (platform + " ") if platform else ""
     formula_values: dict = {}  # (sheet, coord) -> displayed value of a formula cell
 
-    # ---- Sample-Info
+    # ---- Sample-Info (the template's columns, with Sample_Type slotted in after Sample_Name)
     t = tpl["Sample-Info"]
     ws = wb.create_sheet("Sample-Info")
-    _copy_sheet_skeleton(t, ws, 2, 3, 13)
+    ST = 4  # Sample_Type column
+
+    def at(c):  # a template column -> its column here
+        return c if c < ST else c + 1
+
+    for r in (1, 2):
+        for c in range(1, 14):
+            _copy_style(t.cell(r, c), ws.cell(r, at(c), t.cell(r, c).value))
+        if t.row_dimensions[r].height:
+            ws.row_dimensions[r].height = t.row_dimensions[r].height
+    for key, dim in t.column_dimensions.items():
+        n = openpyxl.utils.column_index_from_string(key)
+        ws.column_dimensions[openpyxl.utils.get_column_letter(at(n))].width = dim.width
+        ws.column_dimensions[openpyxl.utils.get_column_letter(at(n))].hidden = dim.hidden
+    ws.sheet_format.defaultColWidth = t.sheet_format.defaultColWidth
+    ws.sheet_format.defaultRowHeight = t.sheet_format.defaultRowHeight
     for rng in t.merged_cells.ranges:
-        ws.merge_cells(str(rng))
+        ws.merge_cells(start_row=rng.min_row, end_row=rng.max_row,
+                       start_column=at(rng.min_col), end_column=at(rng.max_col))
     for i, s in enumerate(ordered, 1):
         r = 2 + i
         v = info.get(s["sample_id"], {})
-        d = _parse_date(v["date"]) if v.get("date") else None
-        vals = [i, s["sample_id"], s["sample_name"], s["anderson_id"], v.get("gen_id"), v.get("test"), v.get("client"),
+        day = lambda k: (_parse_date(v[k]) or v[k]) if v.get(k) else None  # a real date cell; free text stays as typed
+        vals = [i, s["sample_id"], s["sample_name"], sample_type(s["sample_name"], s["anderson_id"]), s["anderson_id"],
+                v.get("gen_id"), v.get("test"), v.get("client"),
                 v.get("gender_trf"), v.get("gender_igv"), v.get("itdose_status"), v.get("repeat_results"),
-                v.get("repeat_invalid"), d]
+                v.get("repeat_invalid"), day("date"), day("sample_received"), day("raw_received"), v.get("tat")]
         if fastp_status is not None:
             sid = s["sample_id"]
             vals.append(sample_overall(fastp_status.get(sid), (hs_qc or {}).get(sid), hs_rules, bool(hs.get(sid)),
                                        (vcf_qc or {}).get(sid), v.get("gender_trf"), v.get("gender_igv")))
         for c, val in enumerate(vals, 1):
             cell = ws.cell(r, c, val)
-            _copy_style(t.cell(3, min(c, 13)), cell, plain_fill=True)
+            src = 3 if c == ST else c if c < ST else c - 1
+            _copy_style(t.cell(3, min(src, 13)), cell, plain_fill=True)
+    ws.cell(1, ST, "Sample_Type")
+    for hr in (1, 2):
+        _copy_style(t.cell(hr, 3), ws.cell(hr, ST))
+    ws.merge_cells(start_row=1, end_row=2, start_column=ST, end_column=ST)
+    ws.column_dimensions[openpyxl.utils.get_column_letter(ST)].width = 13
+    # After Date: the receive dates and TAT, then Overall QC (the template's Date column gives their look).
+    extra = [(15, "Sample Receive Date", 20), (16, "Raw Data Receive Date", 22), (17, "TAT", 14)]
     if fastp_status is not None:
+        extra.append((18, "Overall QC", 14))
+    for col, head, width in extra:
+        letter = openpyxl.utils.get_column_letter(col)
         for hr in (1, 2):
-            _copy_style(t.cell(hr, 10), ws.cell(hr, 14))
-        ws.cell(1, 14, "Overall QC")
-        ws.merge_cells("N1:N2")
-        ws.column_dimensions["N"].width = 14
+            _copy_style(t.cell(hr, 10), ws.cell(hr, col))
+        ws.cell(1, col, head)
+        ws.merge_cells(f"{letter}1:{letter}2")
+        ws.column_dimensions[letter].width = width
 
     # ---- Fastp
     t = tpl["Fastp"]
@@ -1405,7 +1476,7 @@ def validate_generated(data: bytes, ordered: list[dict], no_fastp: frozenset = f
     if [wb["VCF QC"].cell(r, 2).value for r in range(3, 3 + N)] != ids or wb["VCF QC"].cell(3 + N, 2).value:
         problems.append("VCF QC rows do not match the samples")
     ck_gen = [wb["Checklist"].cell(r, 6).value for r in range(2, 2 + N)]
-    if ck_gen != [wb["Sample-Info"].cell(r, 5).value for r in range(3, 3 + N)]:
+    if ck_gen != [wb["Sample-Info"].cell(r, 6).value for r in range(3, 3 + N)]:
         problems.append("Checklist order differs from Sample-Info")
     for r, s in zip(range(4, 4 + N), ordered):
         if s["sample_id"] in no_fastp:  # Fastp not added yet: the row is left blank on purpose

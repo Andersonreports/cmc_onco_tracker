@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ReSeqTag from "./ReSeqTag"
 import { createPortal } from "react-dom";
-import { api, downloadChecklistSubset, downloadFastpHtmlExcel, downloadGeneratedConsolidated, downloadStageExcel, downloadStandardAl, downloadVcfExcel } from "../api";
-import { Alert, ClientChip, SampleTypeChips, sampleTypeCell, GenderChip, Icon, Spinner, formatDateTime } from "./ui";
+import { api, checklistPdf, downloadChecklistSubset, downloadFastpHtmlExcel, downloadGeneratedConsolidated, downloadStageExcel, downloadStandardAl, downloadVcfExcel } from "../api";
+import { Alert, ClientChip, SampleTypeLabel, sampleTypeCell, GenderChip, Icon, Spinner, formatDateTime } from "./ui";
 import { TestTag } from "./SamplePreview";
 import { BuildNavContext } from "../buildNav";
 import { useFileDrop } from "../dropFiles";
@@ -1055,6 +1055,14 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
     setEditing(false);
     ctl.upload(file);
   };
+  // ⋯ menu: "Upload Repeat Expansion / dates / TAT" adds those details from an Excel; they go into the consolidated
+  // Excel (not shown in this table), and nothing else in Sample Info changes.
+  const detailsInput = useRef(null);
+  const uploadDetails = (file) => file && ctl.run("upload", async () => {
+    const r = await api.consolidated.uploadSampleDetails(runNumber, file);
+    setState(r.state);
+    ctl.setNotes([`${r.matched} sample${r.matched === 1 ? "" : "s"} matched.`, ...r.notes]);
+  });
   const [editing, setEditing] = useState(false);
   const canEdit = state.editable;
   const locked = !canEdit || !editing;
@@ -1149,7 +1157,9 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
     { id: "n", head: "#", cls: () => "text-slate-400 tabular-nums", cell: (s, i) => i + 1 },
     { id: "sample_id", head: "Sample_ID", cls: () => "font-mono text-xs whitespace-nowrap", cell: (s) => <>{s.sample_id}<ReSeqTag gen={val(s.sample_id, "gen_id")} /></> },
     { id: "sample_name", head: "Sample name", cls: (s) => `text-xs min-w-[14rem] ${sampleTypeCell(s.sample_name, s.anderson_id)}`,
-      cell: (s) => <>{s.sample_name}<SampleTypeChips name={s.sample_name} id={s.anderson_id} className="ml-1.5" /></> },
+      cell: (s) => s.sample_name },
+    { id: "sample_type", head: "Sample type", cls: (s) => `whitespace-nowrap ${sampleTypeCell(s.sample_name, s.anderson_id)}`,
+      cell: (s) => <SampleTypeLabel name={s.sample_name} id={s.anderson_id} /> },
     { id: "anderson_id", head: "Anderson ID", cls: () => "font-mono text-xs whitespace-nowrap",
       cell: (s, i, warn) => <>{s.anderson_id}<WarnMark notes={warn.and} /></> },
     ...fields.map((f) => ({
@@ -1209,8 +1219,11 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
               <>
                 <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv" className="hidden"
                   onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; replaceWith(f); }} />
+                <input ref={detailsInput} type="file" accept=".xlsx,.xlsm,.csv" className="hidden"
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; uploadDetails(f); }} />
                 <MoreMenu small items={[
                   { label: "Upload new file", icon: "upload", onClick: () => fileInput.current?.click() },
+                  { label: "Upload Repeat Expansion / dates / TAT", icon: "upload", onClick: () => detailsInput.current?.click() },
                   ...(hasData ? [{ label: "Remove data", icon: "trash", danger: true, onClick: () => { ctl.clear(); } }] : []),
                 ]} />
               </>
@@ -3985,7 +3998,11 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
   const download = async (what) => {
     setDownloading(what); setError(null);
     try {
-      if (what === "passed" || what === "failed") await downloadChecklistSubset(runNumber, what);
+      if (what.startsWith("pdf-") || what.startsWith("print-")) {
+        const [mode, which] = what.split("-");
+        await checklistPdf(runNumber, which, mode === "print");
+      }
+      else if (what === "passed" || what === "failed") await downloadChecklistSubset(runNumber, what);
       else if (what === "sheet") await downloadStageExcel(runNumber, "checklist", false);
       else await downloadGeneratedConsolidated(runNumber);
     } catch (e) { setError(e.message); } finally { setDownloading(null); }
@@ -3999,12 +4016,19 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
             title={postEdit && state.post_passed_only ? "Download the samples that passed Build QC as Excel" : "Download the Checklist sheet as Excel"}>
             {downloading === (postEdit && state.post_passed_only ? "passed" : "sheet") ? <Spinner /> : <Icon name="download" size={14} />} Download Excel
           </button>
+          <button className="btn-ghost !py-1 !px-3 text-xs" disabled={!!downloading} onClick={() => download(`print-${postEdit && state.post_passed_only ? "passed" : "all"}`)}
+            title="Open the Checklist as a PDF to print">
+            {downloading?.startsWith("print-") ? <Spinner /> : <Icon name="printer" size={14} />} Print
+          </button>
           <MoreMenu small items={postEdit ? [
             { label: "Download passed samples", hint: "The samples that go on to Post-processing", icon: "download", onClick: () => download("passed") },
             { label: "Download failed samples", hint: "With the failure reasons", icon: "circleX", onClick: () => download("failed") },
             { label: "Download whole Checklist", hint: "Passed and failed samples", icon: "table", onClick: () => download("sheet") },
+            { label: "Download Checklist as PDF", hint: "Every sample, ready to print", icon: "download", onClick: () => download("pdf-all") },
+            { label: "Print failed samples", hint: "Failed samples with their reasons", icon: "printer", onClick: () => download("print-failed") },
           ] : [
             { label: "Download Checklist sheet", hint: "This table only, as Excel", icon: "download", onClick: () => download("sheet") },
+            { label: "Download Checklist as PDF", hint: "Ready to print", icon: "download", onClick: () => download("pdf-all") },
             { label: "Download full consolidated Excel", hint: "Every sheet of the workbook, as it stands now", icon: "table", onClick: () => download("all") },
           ]} />
         </>
@@ -4060,6 +4084,138 @@ export function ChecklistOnly({ runNumber, onDirty, actionsSlot }) {
 
 /* ------------------------------------------------------------- Review / submit */
 
+/** Copies text to the clipboard. navigator.clipboard exists only on https / localhost, and the app is served over
+ *  plain http on the LAN, so fall back to a hidden textarea + execCommand. */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall through */ }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  document.body.removeChild(ta);
+  return ok;
+}
+
+/** Review & submit → Summary tab: the run's stage-wise QC summary as sentences (editable, copyable), then the
+ *  failed samples with their reasons. Edited wording is saved per run and used by the PDF and the report mail. */
+function QcSummaryView({ runNumber, version }) {
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setData(null); setErr(null); setEditing(false);
+    api.consolidated.summary(runNumber).then((d) => live && setData(d), (e) => live && setErr(e.message));
+    return () => { live = false; };
+  }, [runNumber, version]);
+  if (err) return <Alert kind="error">{err}</Alert>;
+  if (!data) return <div className="py-6"><Spinner /></div>;
+  const { stages, overall } = data;
+  // One editable line per stage, then the overall line; `auto` is the generated wording an edit can be reset to.
+  const lines = [...stages.map((st) => ({ id: st.id, text: st.sentence, auto: st.auto_sentence || st.sentence, edited: !!st.edited, st })),
+    { id: "overall", text: overall.sentence, auto: overall.auto_sentence || overall.sentence, edited: !!overall.edited }];
+  const verdict = { PASS: ["Pass", "border-emerald-200 bg-emerald-50"], FAIL: ["Fail", "border-rose-200 bg-rose-50"] }[overall.verdict]
+    || ["Incomplete", "border-amber-200 bg-amber-50"];
+  const dot = (st) => !st.applicable ? "bg-slate-300" : st.failed ? "bg-rose-500" : st.pending ? "bg-amber-500" : "bg-emerald-500";
+  const withDetail = stages.filter((st) => st.failures.length || st.incomplete.length);
+
+  async function copy() {
+    const text = ["QC Summary", ...lines.slice(0, -1).map((l) => `- ${l.text}`), "", lines[lines.length - 1].text].join("\n");
+    setCopied((await copyText(text)) ? "ok" : "fail");
+    setTimeout(() => setCopied(null), 2200);
+  }
+  function startEdit() { setDraft(Object.fromEntries(lines.map((l) => [l.id, l.text]))); setEditing(true); }
+  async function save() {
+    setSaving(true); setErr(null);
+    try { setData(await api.consolidated.saveSummary(runNumber, draft)); setEditing(false); }
+    catch (e) { setErr(e.message); }
+    finally { setSaving(false); }
+  }
+  const area = (l) => (
+    <div className="flex-1">
+      <textarea value={draft[l.id] ?? ""} onChange={(e) => setDraft({ ...draft, [l.id]: e.target.value })}
+        rows={Math.max(2, Math.ceil((draft[l.id] || "").length / 110))}
+        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-500 focus:outline-none" />
+      {draft[l.id] !== l.auto && (
+        <button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={() => setDraft({ ...draft, [l.id]: l.auto })}>
+          Reset to generated text
+        </button>
+      )}
+    </div>
+  );
+  return (
+    <div className="space-y-3 max-h-[60vh] overflow-auto pr-1">
+      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <div className="flex items-center gap-2 mb-2">
+          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Run QC summary</div>
+          <div className="ml-auto flex items-center gap-2">
+            {copied === "ok" && <span className="text-xs font-semibold text-emerald-700">Copied</span>}
+            {copied === "fail" && <span className="text-xs font-semibold text-rose-700">Could not copy — select the text and press Ctrl+C</span>}
+            {!editing && <button className="btn-ghost" onClick={copy}><Icon name="clipboard" size={14} /> Copy</button>}
+            {!editing && <button className="btn-ghost" onClick={startEdit}><Icon name="notepadPen" size={14} /> Edit</button>}
+            {editing && <button className="btn-ghost" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>}
+            {editing && <button className="btn-primary" onClick={save} disabled={saving}>{saving ? <Spinner /> : null} Save</button>}
+          </div>
+        </div>
+        {editing ? (
+          <div className="space-y-2.5">
+            {lines.map((l) => (
+              <div key={l.id} className="flex gap-2.5">
+                <span className="w-24 shrink-0 pt-2 text-xs font-semibold text-slate-500">{l.st ? l.st.heading : "Overall QC"}</span>
+                {area(l)}
+              </div>
+            ))}
+            <p className="text-xs text-slate-500">Only the wording changes — no QC value or status. It is used in the consolidated PDF and the report mail. If the QC result changes later, the generated text comes back.</p>
+          </div>
+        ) : (
+          <>
+            <ul className="space-y-2 text-sm text-slate-800 select-text">
+              {lines.slice(0, -1).map((l) => (
+                <li key={l.id} className="flex gap-2.5"><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot(l.st)}`} />
+                  <span>{l.text}{l.edited && <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">edited</span>}</span></li>
+              ))}
+            </ul>
+            <div className={`mt-3 rounded-lg border px-3 py-2 text-sm font-semibold select-text ${verdict[1]}`}>
+              {lines[lines.length - 1].text}
+              {lines[lines.length - 1].edited && <span className="ml-1.5 rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">edited</span>}
+            </div>
+          </>
+        )}
+      </div>
+      {withDetail.length > 0 && (
+        <details className="rounded-xl border border-slate-200 bg-white">
+          <summary className="cursor-pointer px-4 py-2 text-sm font-semibold text-slate-700">Failed samples and reasons</summary>
+          <div className="px-4 pb-3 space-y-3">
+            {withDetail.map((st) => (
+              <div key={st.id}>
+                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">{st.heading}</h4>
+                <table className="w-full text-xs">
+                  <tbody>
+                    {[...st.failures.map((f) => ({ ...f, k: "fail" })), ...st.incomplete.map((f) => ({ ...f, k: "pending" }))].map((f, i) => (
+                      <tr key={i} className="border-b border-slate-100 last:border-0 align-top">
+                        <td className="py-1.5 pr-3 font-semibold w-64 max-w-[16rem] overflow-hidden text-ellipsis whitespace-nowrap">{f.sample}</td>
+                        <td className={`py-1.5 ${f.k === "fail" ? "text-rose-700" : "text-amber-700"}`}>
+                          {String(f.reason).split("; ").map((r, j) => <div key={j}>{r}</div>)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function ReviewStage({ state, setState, runNumber, onSubmitted }) {
   const [editing, setEditing] = useState(false);
   const [editAll, setEditAll] = useState(false);
@@ -4103,10 +4259,10 @@ function ReviewStage({ state, setState, runNumber, onSubmitted }) {
     name: "Gender", isGender: true,
     rows: [gCols, ...(state.checklist || []).map((r) => gIdx.map((i) => (i >= 0 ? r.values[i] : "")))],
   };
-  // Same order as the builder steps: Sample Info, Fastp, Gender Info, BAM QC - HS, VCF QC, Checklist.
+  // Same order as the builder steps: Sample Info, Fastp, Gender Info, BAM QC - HS, VCF QC (the Checklist is not shown here; Summary replaces it).
   const byName = (n) => preview?.sheets.find((x) => x.name === n);
   const sheets = preview
-    ? [byName("Standard AL"), byName("Sample-Info"), byName("Fastp"), genderSheet, byName("BAM QC - HS metrics"), byName("VCF QC"), byName("Checklist")].filter(Boolean)
+    ? [byName("Standard AL"), byName("Sample-Info"), byName("Fastp"), genderSheet, byName("BAM QC - HS metrics"), byName("VCF QC"), { name: "Summary", isSummary: true }].filter(Boolean)
     : [];
   const cur = sheets[sheet] || sheets[0];
 
@@ -4189,7 +4345,9 @@ Submit anyway?`)) return;
                   </button>
                 ))}
               </div>
-              {cur.name === "Checklist" ? (
+              {cur.isSummary ? (
+                <QcSummaryView runNumber={runNumber} version={state.updated_at} />
+              ) : cur.name === "Checklist" ? (
                 <ChecklistSheetView sheet={cur} state={state} setState={setState} runNumber={runNumber} editing={editing} onDone={() => setEditing(false)} />
               ) : (
               <div className="border border-slate-200 rounded-lg overflow-auto max-h-[52vh]">
@@ -4205,7 +4363,7 @@ Submit anyway?`)) return;
                   </table>
                 </div>
               )}
-              <p className="text-xs text-slate-500">Preview of the generated workbook — the same file that is downloaded and submitted.</p>
+              {!cur.isSummary && <p className="text-xs text-slate-500">Preview of the generated workbook — the same file that is downloaded and submitted.</p>}
             </div>
           )}
         </>

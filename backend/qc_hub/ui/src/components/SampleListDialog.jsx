@@ -41,9 +41,9 @@ const NOT_SAVING = {};
  * Clicking a sample opens the same popup as the My Work preview — its sample
  * information, Fastp metrics and HS metrics — read-only here.
  */
-export default function SampleListDialog({ category, period, title, tone, onClose }) {
+export default function SampleListDialog({ category, period, title, tone, onClose, initialQuery = "" }) {
   const [state, setState] = useState({ loading: true, error: null, data: null });
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [narrow, setNarrow] = useState({ year: "all", month: "all" }); // dialog's own filter
   const [menuOpen, setMenuOpen] = useState(false);
   const [exporting, setExporting] = useState(null);

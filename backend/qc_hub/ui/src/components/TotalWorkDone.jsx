@@ -9,6 +9,8 @@ import Art3D from "./Art3D";
 // Formats the Export menu offers — keep in sync with EXPORT_FORMATS in
 // backend/qc_hub/routers/dashboard.py. Add an entry here once the backend supports it.
 const EXPORT_FORMATS = [{ id: "pdf", label: "PDF document" }];
+// The total search ignores the dashboard's month and run filters: every sample of every run in one list.
+const ALL_RUNS = { year: "all", month: "all", run: "all" };
 
 /**
  * "Total Work Done": the headline numbers (samples and QC), the sample breakdown by
@@ -25,6 +27,7 @@ export default function TotalWorkDone({ refreshKey }) {
   const [exporting, setExporting] = useState(null);
   const [exportError, setExportError] = useState(null);
   const [listing, setListing] = useState(null); // which headline card's samples are open
+  const [totalQuery, setTotalQuery] = useState("");
   const [period, setPeriod] = useState({ year: "all", month: "all", run: "all" }); // month/year/run filter
 
   async function exportAs(format) {
@@ -70,6 +73,26 @@ export default function TotalWorkDone({ refreshKey }) {
             <span className="bg-gradient-to-r from-brand-950 via-brand-700 to-brand-500 bg-clip-text text-transparent [filter:drop-shadow(0_2px_0_rgba(255,255,255,.8))]">Total work done</span>
           </h2>
         </div>
+
+        <form
+          className="relative w-full sm:w-72 order-last sm:order-none"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setListing({ category: "total", title: "Search all samples", tone: "blue", query: totalQuery.trim(), allRuns: true });
+          }}
+        >
+          <Icon name="search" size={15} className="absolute left-3 top-3 text-slate-400 pointer-events-none" />
+          <input
+            className="field pl-9 pr-16 bg-white"
+            placeholder="Search all samples, every run…"
+            value={totalQuery}
+            onChange={(e) => setTotalQuery(e.target.value)}
+            aria-label="Search all samples across every run"
+          />
+          <button type="submit" className="absolute right-1.5 top-1.5 rounded-md bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700">
+            Search
+          </button>
+        </form>
 
         {loading && data && <Spinner className="text-slate-400" />}
         {(data?.meta?.periods?.length > 0 || period.year !== "all" || period.month !== "all") && (
@@ -179,7 +202,8 @@ export default function TotalWorkDone({ refreshKey }) {
       {listing && listing.category !== "runs" && (
         <SampleListDialog
           category={listing.category}
-          period={period}
+          period={listing.allRuns ? ALL_RUNS : period}
+          initialQuery={listing.query}
           title={listing.title}
           tone={listing.tone}
           onClose={() => setListing(null)}

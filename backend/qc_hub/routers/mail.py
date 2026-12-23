@@ -4,6 +4,7 @@ data, POST sends exactly that report — never automatically. It stays available
 approval stands (also once the PDF is uploaded / approved). One mail per Excel approval, enforced
 here: if that approval is withdrawn (revert, send-back, Excel reopened) and the Excel is later
 approved again, the earlier mail no longer covers the run and a fresh report can be sent."""
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import config, email_notify, mail_report, models
+from .. import config, email_notify, mail_report, models, qc_summary
 from ..database import get_db
 from ..deps import require_role
 from ..workflow import document_states
@@ -81,11 +82,26 @@ def _status_out(row: models.RunMail) -> dict:
     }
 
 
+def _qc_summary(run: models.Run):
+    """Stage-wise QC summary of the approved consolidated Excel (the same one the PDF and the Summary tab show).
+    None when it cannot be built — the report is sent without it rather than not at all."""
+    from .runs import _submitted_excel
+    att = _submitted_excel(run)
+    if att is None:
+        return None
+    try:
+        return qc_summary.build(att.stored_path)
+    except Exception:  # noqa: BLE001
+        logger.warning("QC summary for %s could not be built for the report mail", run.run_number, exc_info=True)
+        return None
+
+
 def _report(db: Session, run: models.Run):
     draft = _draft(db, run, required=False)
     if draft is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This run has no consolidated data to report on")
     report = mail_report.build_report(run, draft, _approver(run))
+    report["qc_summary"] = qc_summary.apply_edits(_qc_summary(run), json.loads(draft.data_json or "{}").get("summary_edits"))
     return report, mail_report.render_html(report), mail_report.render_text(report)
 
 

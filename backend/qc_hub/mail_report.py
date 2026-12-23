@@ -282,6 +282,26 @@ def _section_html(i, s, run_name=""):
     return "".join(h)
 
 
+def _summary_html(qs) -> str:
+    """The stage-wise QC summary (qc_summary.py): one sentence per stage, then the overall result."""
+    if not qs:
+        return ""
+    ov = qs["overall"]
+    color, bg, line = {"PASS": (GREEN, "#f0fdf4", "#bbf7d0"), "FAIL": (RED, "#fef2f2", "#fecaca")}.get(
+        ov["verdict"], (AMBER, "#fffbeb", "#fde68a"))
+    dots = {"fail": RED, "pending": AMBER, "pass": GREEN, "na": MUTED}
+    items = []
+    for st in qs["stages"]:
+        c = dots["na"] if not st["applicable"] else dots["fail"] if st["failed"] else dots["pending"] if st["pending"] else dots["pass"]
+        items.append(f'<tr><td valign="top" style="padding:5px 8px 0 0;color:{c};font-size:14px;line-height:1.4">&#9679;</td>'
+                     f'<td style="padding:3px 0;font-size:14px;line-height:1.5;color:{INK}">{escape(st["sentence"])}</td></tr>')
+    return (f'<tr><td style="padding-top:18px"><div style="font-size:15px;font-weight:800;color:{INK};border-bottom:2px solid {LINE};'
+            f'padding-bottom:6px">QC Summary</div>'
+            f'<table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:8px">{"".join(items)}</table>'
+            f'<div style="margin-top:10px;background:{bg};border:1px solid {line};border-radius:8px;padding:10px 14px;'
+            f'color:{color};font-size:14px;font-weight:700">{escape(ov["sentence"])}</div></td></tr>')
+
+
 def render_html(report: dict) -> str:
     att = report["attention"]
     banner = ""
@@ -292,7 +312,8 @@ def render_html(report: dict) -> str:
     else:
         banner = (f'<tr><td style="padding-top:14px"><div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;'
                   f'padding:10px 14px;color:{GREEN};font-size:13px"><b>No failures</b> were recorded in the reported stages.</div></td></tr>')
-    body = "".join(_section_html(i, s, report["run_name"]) for i, s in enumerate(report["sections"], 1))
+    body = _summary_html(report.get("qc_summary")) + "".join(
+        _section_html(i, s, report["run_name"]) for i, s in enumerate(report["sections"], 1))
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
         f'<body style="margin:0;background:#f1f5f9;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:{INK}">'
@@ -309,6 +330,9 @@ def render_html(report: dict) -> str:
 
 def render_text(report: dict) -> str:
     out = [f"Run Completion Report", "", "Run Information", f"Run Name: {report['run_name']}", ""]
+    qs = report.get("qc_summary")
+    if qs:
+        out += ["QC Summary"] + [f"   - {st['sentence']}" for st in qs["stages"]] + [f"   {qs['overall']['sentence']}", ""]
     for i, s in enumerate(report["sections"], 1):
         out.append(f"{i}. {s['title']}")
         if s["state"] == "empty":

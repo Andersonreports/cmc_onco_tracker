@@ -48,14 +48,24 @@ def _guard(db: Session, run_number: str, user: models.User) -> models.Run:
     return run
 
 
-def _plan(run: models.Run, seed: Optional[int], before: Optional[str], after: Optional[str]) -> run_pdf.Plan:
+def _summary_edits(db: Session, run: models.Run) -> Optional[dict]:
+    """The summary wording edited by hand in Review & submit (read here, in the request's own thread)."""
+    import json
+    draft = db.query(models.ConsolidatedDraft).filter(models.ConsolidatedDraft.run_id == run.id).first()
+    return json.loads(draft.data_json or "{}").get("summary_edits") if draft is not None else None
+
+
+def _plan(run: models.Run, seed: Optional[int], before: Optional[str], after: Optional[str], edits: Optional[dict] = None) -> run_pdf.Plan:
     att = _submitted_excel(run)
     if att is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No approved consolidated Excel found for this run")
     try:
-        return run_pdf.analyse(run.run_number, att.stored_path, seed, before, after)
+        plan = run_pdf.analyse(run.run_number, att.stored_path, seed, before, after)
     except run_pdf.PdfError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    from .. import qc_summary
+    plan.qc_summary = qc_summary.apply_edits(plan.qc_summary, edits)
+    return plan
 
 
 @router.post("/{run_number}/auto-pdf/upload/{side}")
@@ -83,14 +93,14 @@ def analyse(run_number: str, seed: Optional[int] = None, before: Optional[str] =
             user: models.User = Depends(get_current_user)):
     run = _guard(db, run_number, user)
     seed = seed if seed is not None else random.randrange(1, 2**31)
-    return {"seed": seed, **_plan(run, seed, before, after).summary()}
+    return {"seed": seed, **_plan(run, seed, before, after, _summary_edits(db, run)).summary()}
 
 
 @router.get("/{run_number}/auto-pdf/preview")
 def preview(run_number: str, seed: int, before: Optional[str] = None, after: Optional[str] = None,
             db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     run = _guard(db, run_number, user)
-    plan = _plan(run, seed, before, after)
+    plan = _plan(run, seed, before, after, _summary_edits(db, run))
     data = run_pdf.build_pdf(plan)
     return Response(data, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{run_pdf.file_name(plan)}"'})
@@ -134,7 +144,7 @@ class SubmitBody(BaseModel):
 async def submit(run_number: str, body: SubmitBody, db: Session = Depends(get_db),
                  user: models.User = Depends(get_current_user)):
     run = _guard(db, run_number, user)
-    plan = await run_in_threadpool(_plan, run, body.seed, body.before, body.after)
+    plan = await run_in_threadpool(_plan, run, body.seed, body.before, body.after, _summary_edits(db, run))
     data = await run_in_threadpool(run_pdf.build_pdf, plan)
     # Only the user's own note goes in the run history; the analysis details stay in the panel.
     note = (body.note or "").strip() or None
