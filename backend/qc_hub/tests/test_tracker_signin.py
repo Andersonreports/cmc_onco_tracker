@@ -75,7 +75,8 @@ class TrackerSignInTest(unittest.TestCase):
 
     def test_a_role_cannot_cross_labs(self):
         self.assertEqual(go("cmc-lead", "9100000002", org="ngs")[0], 403)
-        self.assertEqual(go("and-bioinfo-lead", "9100000003", org="cmc")[0], 403)
+        self.assertEqual(go("and-bioinfo-primary", "9100000003", org="cmc")[0], 403)
+        self.assertEqual(go("and-bioinfo-lead", "9100000009", org="cmc")[0], 200)  # Anderson leads open both
         self.assertEqual(go("admin", "9100000004", org="nowhere")[0], 400)
         self.assertEqual(go("admin", "9100000005", org="cmc")[0], 200)  # admin opens both
 

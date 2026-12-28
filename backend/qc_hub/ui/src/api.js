@@ -317,6 +317,10 @@ export const api = {
       return request(`${this.base(run)}/upload`, { method: "POST", form });
     },
     forms(run) { return request(`${this.base(run)}/form`); },
+    dashboard() { return request("/api/checklist-tracker/dashboard"); },
+    details(run_number, sample_ids) { return request("/api/checklist-tracker/details", { method: "POST", json: { run_number, sample_ids } }); },
+    saveTeam(names) { return request("/api/checklist-tracker/team", { method: "PUT", json: { names } }); },
+    updateSample(run_number, sample_id, fields) { return request("/api/checklist-tracker/sample", { method: "PUT", json: { run_number, sample_id, fields } }); },
   },
   consolidated: {
     base: (run) => `/api/runs/${encodeURIComponent(run)}/consolidated`,
@@ -376,8 +380,8 @@ export const api = {
     saveFastpReview(run, rows) { return request(`${this.base(run)}/stages/fastp/review`, { method: "PUT", json: { rows } }); },
     saveFastpStatus(run, rows) { return request(`${this.base(run)}/stages/fastp/status`, { method: "PUT", json: { rows } }); },
     saveQcStatus(run, stage, rows) { return request(`${this.base(run)}/stages/${stage}/qc-status`, { method: "PUT", json: { rows } }); },
-    processFastpHtml(run, analysis, reprocess = false) {
-      return request(`${this.base(run)}/stages/fastp/html/process`, { method: "POST", json: { analysis, reprocess } });
+    processFastpHtml(run, reprocess = false) {
+      return request(`${this.base(run)}/stages/fastp/html/process`, { method: "POST", json: { reprocess } });
     },
     clearGender(run) { return request(`${this.base(run)}/stages/checklist/gender`, { method: "DELETE" }); },
     complete(run, stage, partial = false) { return request(`${this.base(run)}/stages/${stage}/complete${partial ? "?partial=true" : ""}`, { method: "POST" }); },
@@ -387,8 +391,8 @@ export const api = {
     summary(run) { return request(`${this.base(run)}/summary`); },
     saveSummary(run, texts) { return request(`${this.base(run)}/summary`, { method: "PUT", json: { texts } }); },
     reopenRun(run) { return request(`${this.base(run)}/reopen`, { method: "POST" }); },
-    removeSamples(run, sampleIds, reason) {
-      return request(`${this.base(run)}/samples/remove`, { method: "POST", json: { sample_ids: sampleIds, reason } });
+    removeSamples(run, sampleIds, reason, kind = "") {
+      return request(`${this.base(run)}/samples/remove`, { method: "POST", json: { sample_ids: sampleIds, reason, kind } });
     },
     restoreSamples(run, sampleIds) {
       return request(`${this.base(run)}/samples/restore`, { method: "POST", json: { sample_ids: sampleIds } });
@@ -755,15 +759,24 @@ export async function downloadTatSheet(runNumber) {
 
 /** The filled-in checklist form (two pages per sample) as one PDF: { sample_ids? } -> the file. */
 export async function downloadChecklistPdf(runNumber, sampleIds) {
-  const res = await fetch(`${BASE}/api/runs/${encodeURIComponent(runNumber)}/consolidated/checklist-tracker/pdf`, {
-    method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ sample_ids: sampleIds ?? null }),
-  });
+  await saveBlob(await postJson(`/api/runs/${encodeURIComponent(runNumber)}/consolidated/checklist-tracker/pdf`, { sample_ids: sampleIds ?? null }),
+    "Could not build the checklist PDF.", `${runNumber}_Checklist.pdf`);
+}
+
+/** The same PDF for showing on screen. */
+export async function previewChecklistPdf(runNumber, sampleIds) {
+  const res = await postJson(`/api/runs/${encodeURIComponent(runNumber)}/consolidated/checklist-tracker/pdf`, { sample_ids: sampleIds, preview: true });
+  if (!res.ok) throw new Error("Could not build the checklist preview.");
+  return res.blob();
+}
+
+async function saveBlob(res, fallbackError, fallbackName) {
   if (!res.ok) {
-    let msg = "Could not build the checklist PDF.";
+    let msg = fallbackError;
     try { const d = await res.json(); if (typeof d.detail === "string") msg = d.detail; } catch { /* ignore */ }
     throw new Error(msg);
   }
-  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || `${runNumber}_Checklist.pdf`;
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || fallbackName;
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");
   a.href = url;
@@ -772,6 +785,29 @@ export async function downloadChecklistPdf(runNumber, sampleIds) {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+const postJson = (path, body) => fetch(`${BASE}${path}`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/** Excel of the checklist tracker. selection: { run_number: [sample_id] | null (whole run) } | null (everything). */
+export async function downloadChecklistExport(selection) {
+  await saveBlob(await postJson("/api/checklist-tracker/export", { selection: selection ?? null }), "Could not export the checklists.", "Checklist tracker.xlsx");
+}
+
+/** Everything on the Checklist Tracker dashboard, as Excel. */
+export async function downloadTrackerDashboard() {
+  await saveBlob(await fetch(`${BASE}/api/checklist-tracker/dashboard-export`, { headers: authHeaders() }),
+    "Could not export the dashboard.", "Checklist tracker dashboard.xlsx");
+}
+
+/** The samples behind one of the tracker's counts, as Excel. selection: { run_number: [sample_id] }. */
+export async function downloadTrackerList(title, selection) {
+  await saveBlob(await postJson("/api/checklist-tracker/list-export", { title, selection }), "Could not export this list.", "Checklists.xlsx");
+}
+
+/** Bulk download: the checklist PDF of every run in the list, as one ZIP. */
+export async function downloadChecklistZip(runNumbers) {
+  await saveBlob(await postJson("/api/checklist-tracker/pdf-zip", { run_numbers: runNumbers }), "Could not build the checklist PDFs.", "Checklists.zip");
 }
 
 /** Download the RAW Excel workbook that was uploaded for a run. */

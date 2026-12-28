@@ -170,7 +170,7 @@ export default function TotalWorkDone({ refreshKey }) {
             <BigCard label="Total runs" art="runs" tone="violet" value={data.runs?.total ?? 0} caption="All runs in the system" noun="runs" onOpen={() => setListing({ category: "runs", title: "Total runs", tone: "violet" })} />
             <BigCard label="Total samples" art="samples" tone="blue" value={s.total} caption="In approved runs" onOpen={() => setListing({ category: "total", title: "Total samples", tone: "blue" })} />
             <BigCard label="QC pass" art="pass" tone="green" value={qc.pass} caption="Samples that passed" onOpen={() => setListing({ category: "pass", title: "QC pass", tone: "green" })} />
-            <BigCard label="Pending" art="fail" tone="red" value={qc.fail} caption="Samples that failed" onOpen={() => setListing({ category: "fail", title: "Pending", tone: "red" })} />
+            <BigCard label="Pending" art="fail" tone="red" value={qc.fail} caption="Failed, pending or cancelled" onOpen={() => setListing({ category: "fail", title: "Pending", tone: "red" })} />
             <BigCard label="Resequence" art="repeat" tone="orange" value={qc.resequence} caption="Flagged to repeat" onOpen={() => setListing({ category: "resequence", title: "Resequence", tone: "orange" })} />
           </div>
 
@@ -214,7 +214,7 @@ export default function TotalWorkDone({ refreshKey }) {
 }
 
 /** A section label with a hairline running out to the right. */
-function Block({ title, children }) {
+export function Block({ title, children }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
@@ -228,7 +228,7 @@ function Block({ title, children }) {
 
 /** A headline card: label, large number, short caption, and an illustration. Clicking
  * it opens the list of samples behind the number. */
-function BigCard({ label, art, tone, value, caption, onOpen, noun = "samples" }) {
+export function BigCard({ label, art, tone, value, caption, onOpen, noun = "samples" }) {
   const Tag = onOpen ? "button" : "div";
   return (
     <Tag
@@ -251,11 +251,11 @@ function BigCard({ label, art, tone, value, caption, onOpen, noun = "samples" })
 }
 
 /** A compact card for one category. */
-function SmallCard({ label, icon, tone, value, note, onOpen }) {
+export function SmallCard({ label, icon, tone, value, note, onOpen, noun = "samples" }) {
   const Tag = onOpen ? "button" : "div";
   return (
     <Tag
-      {...(onOpen ? { type: "button", onClick: onOpen, title: `Show the ${label} samples` } : {})}
+      {...(onOpen ? { type: "button", onClick: onOpen, title: `Show the ${label} ${noun}` } : {})}
       className={`dcard dcard-fluid tone-${tone} p-4 flex items-start justify-between gap-3 w-full text-left ${onOpen ? "cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-400" : ""}`}
     >
       <div className="min-w-0 flex-1">

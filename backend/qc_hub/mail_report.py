@@ -302,6 +302,21 @@ def _summary_html(qs) -> str:
             f'color:{color};font-size:14px;font-weight:700">{escape(ov["sentence"])}</div></td></tr>')
 
 
+def _pdf_summary_html(items) -> str:
+    """The PDF's QC Summary page (run_pdf._summary_items) in mail HTML: same headings, lines and colours."""
+    looks = {"title": "font-size:22px;font-weight:800;padding:0", "heading": "font-size:16px;font-weight:800;padding:12px 0 0",
+             "bullet": "font-size:14px;padding:4px 0 0 14px", "sub": "font-size:13px;padding:3px 0 0 32px"}
+    rows = []
+    for kind, runs in items:
+        text = "".join(
+            f'<span style="color:rgb({color[0]},{color[1]},{color[2]});{"font-weight:700;" if "B" in extra else ""}'
+            f'{"text-decoration:underline;" if "U" in extra else ""}">{escape(str(part))}</span>'
+            for part, color, *extra in runs)
+        dot = "&#8226; " if kind in ("bullet", "sub") else ""
+        rows.append(f'<div style="line-height:1.5;text-indent:{"-10px" if dot else "0"};{looks[kind]}">{dot}{text}</div>')
+    return f'<tr><td style="padding-top:18px">{"".join(rows)}</td></tr>'
+
+
 def render_html(report: dict) -> str:
     att = report["attention"]
     banner = ""
@@ -312,7 +327,8 @@ def render_html(report: dict) -> str:
     else:
         banner = (f'<tr><td style="padding-top:14px"><div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;'
                   f'padding:10px 14px;color:{GREEN};font-size:13px"><b>No failures</b> were recorded in the reported stages.</div></td></tr>')
-    body = _summary_html(report.get("qc_summary")) + "".join(
+    items = report.get("summary_items")
+    body = (_pdf_summary_html(items) if items else _summary_html(report.get("qc_summary"))) + "".join(
         _section_html(i, s, report["run_name"]) for i, s in enumerate(report["sections"], 1))
     return (
         '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
@@ -331,7 +347,12 @@ def render_html(report: dict) -> str:
 def render_text(report: dict) -> str:
     out = [f"Run Completion Report", "", "Run Information", f"Run Name: {report['run_name']}", ""]
     qs = report.get("qc_summary")
-    if qs:
+    if report.get("summary_items"):
+        for kind, runs in report["summary_items"]:
+            indent = {"bullet": "   - ", "sub": "       - "}.get(kind, "")
+            out.append(indent + "".join(str(run[0]) for run in runs))
+        out.append("")
+    elif qs:
         out += ["QC Summary"] + [f"   - {st['sentence']}" for st in qs["stages"]] + [f"   {qs['overall']['sentence']}", ""]
     for i, s in enumerate(report["sections"], 1):
         out.append(f"{i}. {s['title']}")

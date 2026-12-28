@@ -17,7 +17,7 @@ holds up or blocks the run.
   5-6 consolidated Excel  excel_uploaded         Primary Team
   7  Excel approval       excel_head_review      Primary Head OR Bioinfo Head (either)
                           (Wet Lab reviews here, non-blocking)
-  8-9 consolidated PDF    pdf_uploaded           Primary Team
+  8-9 consolidated PDF    pdf_uploaded           Primary Team or Primary Team Lead
   10 PDF approval         pdf_head_review        Primary Head OR Bioinfo Head (either)
                           (Wet Lab reviews here, non-blocking)
   11 status + notes       completed              —
@@ -27,6 +27,9 @@ ROLES = ["wetlab", "primary_team", "primary_head", "bioinfo_head"]
 
 # The two roles that can resolve a head-review step — either one is enough.
 HEAD_ROLES = ["primary_head", "bioinfo_head"]
+
+# Who may record a new run transfer and send its RAW Excel (Run input, and Wet Lab's My work).
+RUN_INPUT_ROLES = ["wetlab", "primary_team", *HEAD_ROLES]
 
 # A built-in super-role, purely for testing/administration: an "admin" account can
 # act as any of the four pipeline roles, chosen per-request via the X-Act-As-Role
@@ -65,7 +68,7 @@ STAGES = [
      "title": "Consolidated Excel approval",
      "desc": "Either the Primary Team Lead or the Bioinfo Team Head approves the consolidated Excel. "
              "Wet Lab may review it too, but the run does not wait for them."},
-    {"id": "pdf_uploaded", "step": "8-9", "role": "primary_team",
+    {"id": "pdf_uploaded", "step": "8-9", "role": "primary_team", "roles": ["primary_team", "primary_head"],
      "title": "Consolidated PDF upload",
      "desc": "Consolidated PDF (all details from the Excel in report format) uploaded for final approval."},
     {"id": "pdf_head_review", "step": "10", "roles": HEAD_ROLES,

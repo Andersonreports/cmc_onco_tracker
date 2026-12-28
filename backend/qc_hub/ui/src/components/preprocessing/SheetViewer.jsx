@@ -43,8 +43,9 @@ const colName = (i) => {
 /** One "Filter" button that opens a small menu of options ({ id, label, count }); closes on pick,
  *  outside click or Esc. The button shows the active option when it is not the first ("All"). */
 /** "⋯" button with rarely used actions (e.g. Remove file), so they are not one stray click away.
- *  items: [{ label, icon, danger, onClick }]; `small` matches the builder's h-7 stage buttons. */
-export function MoreMenu({ items, small = false }) {
+ *  items: [{ label, icon, danger, onClick }] or a group title [{ heading }]; `small` matches the builder's h-7 stage buttons.
+ *  With `label` the button is a text button ("Download ▾") instead of the "⋯". */
+export function MoreMenu({ items, small = false, label = "", icon = "download" }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -57,13 +58,21 @@ export function MoreMenu({ items, small = false }) {
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button type="button" className={small ? plain.replace("px-3", "w-7").replace("h-8", "h-7") : plain.replace("px-3", "w-8")} aria-haspopup="menu" aria-expanded={open}
-        aria-label="More actions" title="More actions" onClick={() => setOpen((v) => !v)}>
-        <Icon name="moreH" size={18} />
-      </button>
+      {label ? (
+        <button type="button" className="btn-ghost !py-1 !px-3 text-xs" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <Icon name={icon} size={14} /> {label} <Icon name="chevronDown" size={12} />
+        </button>
+      ) : (
+        <button type="button" className={small ? plain.replace("px-3", "w-7").replace("h-8", "h-7") : plain.replace("px-3", "w-8")} aria-haspopup="menu" aria-expanded={open}
+          aria-label="More actions" title="More actions" onClick={() => setOpen((v) => !v)}>
+          <Icon name="moreH" size={18} />
+        </button>
+      )}
       {open && (
         <div role="menu" className="absolute right-0 z-30 mt-1 w-max min-w-[11rem] max-w-xs rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-          {items.map((it) => (
+          {items.map((it) => it.heading ? (
+            <p key={it.heading} className="px-3 pt-2 pb-1 text-[0.7rem] font-bold uppercase tracking-wide text-slate-400 first:pt-1">{it.heading}</p>
+          ) : (
             <button key={it.label} type="button" role="menuitem" onClick={() => { setOpen(false); it.onClick(); }}
               className={`flex w-full items-start gap-2 px-3 py-1.5 text-left text-[0.8125rem] font-medium ${it.danger ? "text-rose-600 hover:bg-rose-50" : "text-slate-700 hover:bg-slate-50"}`}>
               {it.icon && <Icon name={it.icon} size={14} className="mt-0.5 shrink-0" />}

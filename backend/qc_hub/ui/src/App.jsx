@@ -52,6 +52,7 @@ function switchRolesFor(u) {
 /** Roles that may open User Management (the server enforces this too). Uses the true
  * role, not one an admin/head is acting as. */
 const USER_MGMT_ROLES = ["primary_head", "bioinfo_head", "admin"];
+const HEAD_VIEWS = ["primary_head", "bioinfo_head"]; // User Management shows only while viewing as a lead
 function canManageUsers(u) {
   return !!u && USER_MGMT_ROLES.includes(u.real_role || u.role);
 }
@@ -312,12 +313,13 @@ export default function App() {
   // team logins directly.
   const tabs = [
     ...(OVERVIEW_ROLES.includes(effUser.role) ? [{ id: "overview", label: "Dashboard", icon: "grid" }] : []),
+    ...(canBuild ? [{ id: "runinput", label: "Run input", icon: "clipboard" }] : []),
     { id: "work", label: "My work", badge: pendingCount, icon: "clock" },
     ...(effUser.role !== "wetlab" ? [{ id: "preprocessing", label: "Pre-processing", icon: "filter" }] : []),
     ...(canBuild ? [{ id: "build", label: "Build QC info", icon: "layers" }] : []),
     ...(effUser.role !== "wetlab" ? [{ id: "postprocessing", label: "Post-processing", icon: "listChecks" }] : []),
     ...(effUser.role !== "wetlab" ? [{ id: "analysis", label: "Histogram", icon: "activity" }] : []),
-    ...(canManageUsers(user) && effUser.role !== "wetlab" ? [{ id: "admin", label: "User Management", icon: "users" }] : []),
+    ...(canManageUsers(user) && HEAD_VIEWS.includes(effUser.role) ? [{ id: "admin", label: "User Management", icon: "users" }] : []),
   ];
   // Post-processing sections, gated by role (heads see the Checklist read-only).
   const postSections = [
@@ -392,13 +394,15 @@ export default function App() {
           />
         ) : tab === "preprocessing" && effUser.role !== "wetlab" ? (
           <Preprocessing runs={runs} role={effUser.role} />
+        ) : tab === "runinput" && canBuild ? (
+          <RunInput user={effUser} runs={runs} onViewRun={setViewingRun} onChanged={afterChange} pushToast={pushToast} />
         ) : tab === "build" && canBuild ? (
           <BuildExcel refreshKey={refreshKey} autoOpenRun={buildRun} onAutoOpened={() => setBuildRun(null)} onSubmitted={() => afterChange("Consolidated Excel submitted for review.")} />
         ) : tab === "postprocessing" && effUser.role !== "wetlab" ? (
           <PostProcessing sections={postSections} active={postSection} onChange={setPostSection} />
         ) : tab === "analysis" && effUser.role !== "wetlab" ? (
           <Analysis />
-        ) : tab === "admin" && canManageUsers(user) && effUser.role !== "wetlab" ? (
+        ) : tab === "admin" && canManageUsers(user) && HEAD_VIEWS.includes(effUser.role) ? (
           <AdminUsers actorRole={user.real_role || user.role} />
         ) : (
           <WorkView user={effUser} runs={runs} onViewRun={setViewingRun} onChanged={afterChange} pushToast={pushToast} />
@@ -429,30 +433,31 @@ function WorkView({ user, runs, onViewRun, onChanged, pushToast }) {
   const shared = { runs, user, onViewRun, onChanged: changed };
 
   // Every role's "My work" is the same shape — the overview (Action Required +
-  // counts + run list) and nothing else — except Wet Lab, who also starts new runs.
-  // That form lives at the top of the left column itself (not bolted on below), so
-  // the column isn't left empty on the common case of nothing awaiting Wet Lab.
+  // counts + run list) — except Wet Lab, who also starts new runs.
   if (user.role === "wetlab") {
-    return (
-      <WorkflowOverview
-        {...shared}
-        leftExtra={
-          <TransferForm
-            onCreated={(run) => {
-              onChanged();
-              pushToast({
-                kind: "success",
-                title: "Transfer recorded",
-                text: `${run.run_number} marked as Transferred. Primary Team notified.`,
-              });
-            }}
-          />
-        }
-      />
-    );
+    return <RunInput user={user} runs={runs} onViewRun={onViewRun} onChanged={onChanged} pushToast={pushToast} />;
   }
 
   return <WorkflowOverview {...shared} />;
+}
+
+/** The overview with the "New run transfer" form in place of Action Required: Wet Lab's My work,
+ * and the Run input tab of the other roles. */
+function RunInput({ user, runs, onViewRun, onChanged, pushToast }) {
+  return (
+    <WorkflowOverview
+      user={user} runs={runs} onViewRun={onViewRun} showPending={false}
+      onChanged={() => onChanged("The run has moved to the next step.")}
+      leftExtra={
+        <TransferForm
+          onCreated={(run) => {
+            onChanged();
+            pushToast({ kind: "success", title: "Transfer recorded", text: `${run.run_number} marked as Transferred. Primary Team notified.` });
+          }}
+        />
+      }
+    />
+  );
 }
 
 /** The shared work/status layout used by every workflow role. `leftExtra` is
@@ -461,8 +466,8 @@ function WorkView({ user, runs, onViewRun, onChanged, pushToast }) {
  * exists — nothing currently awaits this role — the left column is dropped
  * entirely rather than reserved as dead space; Dashboard and Approval status
  * split the width instead. */
-function WorkflowOverview({ user, runs, onViewRun, onChanged, leftExtra }) {
-  const hasLeftContent = Boolean(leftExtra) || runs.some((r) => isAwaiting(r, user.role));
+function WorkflowOverview({ user, runs, onViewRun, onChanged, leftExtra, showPending = true }) {
+  const hasLeftContent = Boolean(leftExtra) || (showPending && runs.some((r) => isAwaiting(r, user.role)));
   // The run shown in the right panel: whatever was clicked, else the most recently
   // updated run still in progress (else the most recent of any), so it's never empty.
   const [picked, setPicked] = useState(null);
@@ -488,9 +493,9 @@ function WorkflowOverview({ user, runs, onViewRun, onChanged, leftExtra }) {
       }`}
     >
       {hasLeftContent && (
-        <div className={`min-w-0 xl:min-h-0 flex flex-col gap-4 order-1 [&>section]:shrink-0 xl:[&>section]:shrink ${user.role !== "wetlab" ? "xl:[&>section:last-child]:flex-1 " : ""}xl:[&>section]:min-h-0 xl:overflow-y-auto`}>
+        <div className={`min-w-0 xl:min-h-0 flex flex-col gap-4 order-1 [&>section]:shrink-0 xl:[&>section]:shrink ${showPending ? "xl:[&>section:last-child]:flex-1 " : ""}xl:[&>section]:min-h-0 xl:overflow-y-auto`}>
           {leftExtra}
-          {user.role !== "wetlab" && (
+          {showPending && (
             <PendingRuns runs={runs} user={user} onChanged={onChanged} onViewRun={onViewRun} title="Action Required" />
           )}
         </div>

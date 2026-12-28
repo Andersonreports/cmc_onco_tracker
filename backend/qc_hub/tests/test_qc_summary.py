@@ -8,6 +8,8 @@ os.environ["NGS_EXPORT_DIR"] = ""
 import json
 import unittest
 
+from qc_hub import qc_rules as QR
+from qc_hub import fastp_scripts as FS
 from qc_hub import qc_summary
 from qc_hub.routers import consolidated as CR
 from qc_hub.tests import test_consolidated_upload as base
@@ -83,6 +85,9 @@ class SampleTypeTest(unittest.TestCase):
         from qc_hub import consolidated as C
         self.assertEqual(C.sample_type("MRS.X(30Y/F)AF", "ADB1"), "AF")
         self.assertEqual(C.sample_type("BABY CVS", None), "CVS")
+        self.assertEqual(C.sample_type("MRS.X(25Y/F)AFCC", "ADH1"), "AFCC")
+        self.assertEqual(C.sample_type("MRS.X(25Y/F) AFCC", "ADH1", "GEN_1AF"), "AFCC")
+        self.assertEqual(C.sample_type("MRS.X (AF)", "ADH1"), "AF")
         self.assertEqual(C.sample_type("MR.Y(3Y/M)POC", "CHM1"), "POC")
         self.assertEqual(C.sample_type("MR.Z", "HYP"), "PB")
         self.assertEqual(C.sample_type("CAFE", ""), "PB")
@@ -108,6 +113,25 @@ class OptionalDetailsTest(unittest.TestCase):
         errs, _ = C.validate_sample_info([{"sample_id": "L1"}], {"L1": {"gen_id": "G_1", "test": "WES", "sample_received": "soon", "raw_received": "15-12-2026"}})
         self.assertEqual(len(errs), 1)
         self.assertIn("Sample Receive Date", errs[0])
+
+class FailReasonTest(unittest.TestCase):
+    CFG = {"combine": "all", "rules": [{"id": "r1", "metric": "MEAN_TARGET_COVERAGE", "op": "gt", "value": 100.0}]}
+
+    def test_rule_and_hand_set(self):
+        v = {"MEAN_TARGET_COVERAGE": 85}
+        self.assertEqual(QR.fail_reason(self.CFG, v, QR.evaluate(self.CFG, v)),
+                         "MEAN_TARGET_COVERAGE 85 (required: above 100)")
+        ok = {"MEAN_TARGET_COVERAGE": 120}
+        self.assertEqual(QR.fail_reason(self.CFG, ok, QR.evaluate(self.CFG, ok, "fail")), QR.BY_HAND)
+
+
+class FastpTypeTest(unittest.TestCase):
+    def test_the_data_type_comes_from_the_test_name(self):
+        for test, kind in (("WHOLE EXOME SEQUENCING", "exome"), ("WHOLE EXOME SEQUENCING + MITOCHONDRIAL GENOME SEQUENCING", "exome"),
+                           ("CLINICAL EXOME SEQUENCING", "exome"), ("HEREDITARY CANCER GENE PANEL", "exome"), ("", "exome"), (None, "exome"),
+                           ("WHOLE GENOME SEQUENCING", "genome"), ("WGS", "genome"), ("MITOCHONDRIAL GENOME SEQUENCING", "mito")):
+            self.assertEqual(FS.detect(test), kind, test)
+
 
 if __name__ == "__main__":
     unittest.main()

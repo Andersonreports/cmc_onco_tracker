@@ -123,7 +123,7 @@ ROLES = {
         "sections": ("anderson",),
         "home": "/anderson/",
         "duty": "lead",
-        "plus": ("germline-qc", "vsw-ngs"),  # the NGS cards of the QC Hub module
+        "plus": ("germline-qc", "vsw-ngs", "germline-qc-cmc", "vsw-cmc"),  # both labs' cards of the QC Hub module
     },
     "and-bioinfo-member": {
         "label": "Anderson + Bioinfo · Team Member",

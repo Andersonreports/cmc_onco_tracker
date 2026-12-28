@@ -18,7 +18,7 @@ from ..deps import get_current_user, require_role
 from ..workflow import (
     STAGE_BY_ID, STAGE_INDEX, ROLES, FIRST_STAGE_ID, REVIEW_STAGE_IDS, FILE_REQUIRED_STAGES, next_stage_after,
     actor_name_for, can_see_stage, visible_history, stage_roles, wetlab_can_review,
-    WETLAB_REVIEW_DOC_STAGE, WETLAB_REVIEWER_NAME,
+    WETLAB_REVIEW_DOC_STAGE, WETLAB_REVIEWER_NAME, RUN_INPUT_ROLES,
     DOCUMENTS, DOC_ORDER, document_for_stage, document_states, documents_out,
 )
 from ..sheet_ingest import ingest_consolidated_excel, looks_like_excel
@@ -230,7 +230,7 @@ def list_all_files(
 def create_run(
     payload: schemas.CreateRunRequest,
     db: Session = Depends(get_db),
-    user: models.User = Depends(require_role("wetlab")),
+    user: models.User = Depends(require_role(*RUN_INPUT_ROLES)),
 ):
     run_number = payload.run_number.strip()
     if db.query(models.Run).filter(models.Run.run_number == run_number).first():

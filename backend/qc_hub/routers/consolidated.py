@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 from starlette.datastructures import Headers
 
 from .. import checklist_pdf as CP
@@ -32,9 +33,9 @@ from .. import tat_sheet as TS
 from ..config import MAX_UPLOAD_BYTES, uploads_dir, POST_PASSED_ONLY
 from ..database import get_db
 from ..deps import get_current_user, require_role
-from ..fastp_scripts import ANALYSES as FASTP_ANALYSES, SCRIPTS as FASTP_SCRIPTS
+from .. import fastp_scripts as FS
 from ..fastp_scripts import thresholds as FT
-from ..workflow import STAGE_INDEX
+from ..workflow import RUN_INPUT_ROLES, STAGE_INDEX
 from ..shared_export import save_export  # every exported file is also kept on the shared drive
 from . import runs as runs_router
 
@@ -117,7 +118,7 @@ def _data(d: models.ConsolidatedDraft) -> dict:
     data.setdefault("tat", {})
     data.setdefault("review", {})
     data.setdefault("status_override", {})  # {sample_id: "PASS" | "FAIL"} chosen by hand in the Checklist
-    data.setdefault("checklist_extra", {})  # {sample_id: {collected_by, received, project_file_status}} typed in the Checklist
+    data.setdefault("checklist_extra", {})  # {sample_id: {collected_by, received, project_file_status, backup_status}} typed in the Checklist
     data.setdefault("done", {})
     data.setdefault("hs_files", [])
     data.setdefault("hs_notes", {})  # {sample_id: {status, review}} typed by hand in the HS Metrics table
@@ -440,9 +441,8 @@ def _generate(run: models.Run, d: models.ConsolidatedDraft):
 
 @router.get("/standard-al")
 def standard_al_status(run_number: str, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    """Whether (and by whom) a RAW Excel has been uploaded — visible to Wet Lab and
-    Primary Team; the other roles have no part in this step."""
-    if user.role not in ("wetlab", "primary_team"):
+    """Whether (and by whom) a RAW Excel has been uploaded — visible to the run input roles."""
+    if user.role not in RUN_INPUT_ROLES:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not permitted to perform this action")
     d = _draft(db, _run(db, run_number), required=False)
     if not d:
@@ -455,7 +455,7 @@ def standard_al_status(run_number: str, db: Session = Depends(get_db), user: mod
 @router.post("/standard-al")
 async def upload_standard_al(
     run_number: str, file: UploadFile = File(...),
-    db: Session = Depends(get_db), user: models.User = Depends(require_role("wetlab", "primary_team")),
+    db: Session = Depends(get_db), user: models.User = Depends(require_role(*RUN_INPUT_ROLES)),
 ):
     run = _run(db, run_number)
     _editable(run)
@@ -501,10 +501,10 @@ async def upload_standard_al(
         if old != dest:
             old.unlink(missing_ok=True)
 
-    if user.role == "wetlab":
+    if user.role != "primary_team":
         runs_router._push_notification(
             db, run, "primary_team",
-            f"Run {run.run_number}: Wet Lab uploaded the RAW Excel ({len(al['samples'])} samples). "
+            f"Run {run.run_number}: {user.full_name} uploaded the RAW Excel ({len(al['samples'])} samples). "
             f"Open the run to create the consolidated Excel.",
             kind="new_transfer",
         )
@@ -514,7 +514,7 @@ async def upload_standard_al(
 
 @router.get("/standard-al/file")
 def download_standard_al(run_number: str, db: Session = Depends(get_db),
-                         user: models.User = Depends(require_role("wetlab", "primary_team"))):
+                         user: models.User = Depends(require_role(*RUN_INPUT_ROLES))):
     d = _draft(db, _run(db, run_number))
     p = Path(d.standard_al_path)
     if not p.exists():
@@ -649,7 +649,7 @@ async def _sample_info_upload(run_number, file, db, user, only=None):
             fh.write(raw)
         try:
             gens = {sid: v.get("gen_id") for sid, v in _data(d)["sample_info"].items() if v.get("gen_id")}
-            matched, notes = C.parse_sample_info_upload(tmp, file.filename or "", _samples(d)["samples"], only, gens)
+            matched, notes = C.parse_sample_info_upload(tmp, file.filename or "", _all_samples(d)["samples"], only, gens)
         except C.StageError as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"message": e.message, "details": e.details})
         except Exception:
@@ -717,7 +717,7 @@ async def upload_fastp(run_number: str, files: List[UploadFile] = File(...), db:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "Fill in the Sample Info stage (Gen_IDs) first — fastp reports are matched to samples by Gen_ID.")
     uploaded = [(f.filename or "file", await _read_upload(f)) for f in files]
-    result, notes = C.parse_fastp_files(uploaded, _samples(d)["samples"], data["sample_info"])
+    result, notes = C.parse_fastp_files(uploaded, _all_samples(d)["samples"], data["sample_info"])
     for sid, parts in result.items():
         data["fastp"][sid] = parts
     _invalidate(data, "fastp")
@@ -729,8 +729,7 @@ async def upload_fastp(run_number: str, files: List[UploadFile] = File(...), db:
 
 def _html_summary(data: dict) -> dict:
     return {
-        "analyses": FASTP_ANALYSES,
-        "files": [{k: m.get(k) for k in ("name", "size", "status", "sample_id", "genid", "message", "uploaded_at", "uploaded_by")}
+        "files": [{k: m.get(k) for k in ("name", "size", "status", "sample_id", "genid", "type", "message", "uploaded_at", "uploaded_by")}
                   for m in sorted(data["fastp_html"].values(), key=lambda m: m["name"].lower())],
     }
 
@@ -778,18 +777,14 @@ async def upload_fastp_html(run_number: str, files: List[UploadFile] = File(...)
 
 
 class FastpHtmlRun(BaseModel):
-    analysis: str
     reprocess: bool = False  # also re-run files that were already processed
 
 
 @router.post("/stages/fastp/html/process")
 def process_fastp_html(run_number: str, body: FastpHtmlRun, db: Session = Depends(get_db),
                        user: models.User = Depends(primary)):
-    """Runs the chosen analysis script over the uploaded HTML reports that are still waiting and
-    merges the results into the Fastp data; samples processed earlier are left as they were."""
-    script = FASTP_SCRIPTS.get(body.analysis)
-    if script is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This analysis type is not available yet")
+    """Runs over the uploaded HTML reports that are still waiting, each with the script of the data type its
+    sample's Test names, and merges the results into the Fastp data; samples processed earlier are left as they were."""
     run = _run(db, run_number)
     _editable(run)
     d = _draft(db, run)
@@ -797,7 +792,7 @@ def process_fastp_html(run_number: str, body: FastpHtmlRun, db: Session = Depend
     if not data["sample_info"] or not any(v.get("gen_id") for v in data["sample_info"].values()):
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "Fill in the Sample Info stage (Gen_IDs) first — fastp reports are matched to samples by Gen_ID.")
-    samples = _samples(d)["samples"]
+    samples = _all_samples(d)["samples"]  # held samples too, so their reports are not "unmatched"
     sids = [s["sample_id"] for s in samples]
     gens = {data["sample_info"].get(sid, {}).get("gen_id"): sid for sid in sids if data["sample_info"].get(sid, {}).get("gen_id")}
     store = data["fastp_html"]
@@ -806,12 +801,19 @@ def process_fastp_html(run_number: str, body: FastpHtmlRun, db: Session = Depend
     for m in sorted(todo, key=lambda m: m["uploaded_at"]):
         stem = re.sub(r"(_fastp)?$", "", Path(m["name"]).stem, flags=re.I)
         m["genid"] = stem
+        sid = gens.get(C.match_sample(m["name"], list(gens))) or C.match_sample(m["name"], sids)
+        kind = FS.detect((data["sample_info"].get(sid) or {}).get("test"))
+        m["type"] = FS.LABELS[kind] if sid else None
+        script = FS.SCRIPTS.get(kind)
+        if script is None:
+            m.update(status="error", sample_id=None, values=None,
+                     message=f"{FS.LABELS[kind]} data (from the sample's Test) cannot be processed yet")
+            continue
         try:
             vals = script((folder / m["name"]).read_bytes())
         except Exception as e:  # a bad report must not stop the rest of the batch
             m.update(status="error", sample_id=None, values=None, message=str(e) or "Could not be read")
             continue
-        sid = gens.get(C.match_sample(m["name"], list(gens))) or C.match_sample(m["name"], sids)
         if not sid:
             m.update(status="unmatched", sample_id=None, values=vals,
                      message="File name has no Gen_ID or Sample_ID of this run")
@@ -828,7 +830,7 @@ def process_fastp_html(run_number: str, body: FastpHtmlRun, db: Session = Depend
     for sid, m in latest.items():
         data["fastp"][sid] = {part: {"reads": m["values"][part]["reads"], "size": m["values"][part]["size"],
                                      "q30": f"({m['values'][part]['q30']})"} for part in ("before", "after")}
-    data["fastp_analysis"] = body.analysis
+    data["fastp_analysis"] = "exome"  # the only type with thresholds
     _invalidate(data, "fastp")
     _save(db, d, data, user)
     return {"processed": sum(1 for m in todo if m["status"] == "processed"),
@@ -842,7 +844,8 @@ def download_fastp_html(run_number: str, db: Session = Depends(get_db), user: mo
     run = _run(db, run_number)
     d = _draft(db, run)
     data = _data(d)
-    rows = [m for m in data["fastp_html"].values() if m["status"] == "processed" and m.get("values")]
+    rows = [m for m in data["fastp_html"].values()
+            if m["status"] == "processed" and m.get("values") and m.get("sample_id") not in data["removed"]]
     if not rows:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No HTML report has been processed yet")
     order = {s["sample_id"]: i for i, s in enumerate(C.ordered_samples(_samples(d)["samples"], data["sample_info"]))}
@@ -938,14 +941,20 @@ def _vcf_cfg(data: dict):
 def _hs_eval(cfg, data: dict, sid):
     if is_ntc(sid):  # negative control: no status
         return None
-    return QR.evaluate(cfg, data["hs"].get(sid), (data["hs_status_override"] or {}).get(sid))
+    res = QR.evaluate(cfg, data["hs"].get(sid), (data["hs_status_override"] or {}).get(sid))
+    if res and res["key"] == "fail":
+        res["reason"] = QR.fail_reason(cfg, data["hs"].get(sid), res)
+    return res
 
 
 def _vcf_eval(cfg, data: dict, sid):
     """The VCF QC verdict of one sample: below the column mean in any metric = Fail, unless set by hand."""
     if is_ntc(sid):
         return None
-    return QR.evaluate(cfg, data["vcf"].get(sid), (data["vcf_status_override"] or {}).get(sid))
+    res = QR.evaluate(cfg, data["vcf"].get(sid), (data["vcf_status_override"] or {}).get(sid))
+    if res and res["key"] == "fail":
+        res["reason"] = QR.fail_reason(cfg, data["vcf"].get(sid), res, {f[1]: f[2] for f in C.VCF_FIELDS})
+    return res
 
 
 @router.post("/stages/vcf/upload")
@@ -1002,7 +1011,7 @@ async def upload_vcf(run_number: str, files: List[UploadFile] = File(...), db: S
             notes.append(f"{name}: {e.message}")
         store[name] = meta
         added += 1
-    _match_vcf_files(data, _samples(d)["samples"])
+    _match_vcf_files(data, _all_samples(d)["samples"])
     for m in store.values():
         if m["status"] == "unmatched" and m["uploaded_by"] == user.full_name:
             notes.append(f"{m['name']}: {m['message']}")
@@ -1024,7 +1033,7 @@ def save_vcf(run_number: str, body: VcfRows, db: Session = Depends(get_db), user
     samples = _samples(d)["samples"]
     ids = {s["sample_id"] for s in samples}
     manual = data.setdefault("vcf_manual", {})
-    _match_vcf_files(data, samples)
+    _match_vcf_files(data, _all_samples(d)["samples"])
     file_by_sid: dict[str, dict] = {}
     for m in sorted(data["vcf_files"].values(), key=lambda m: m["uploaded_at"]):
         if m["status"] in ("processed", "superseded") and m.get("sample_id") and m.get("values"):
@@ -1053,7 +1062,7 @@ def save_vcf(run_number: str, body: VcfRows, db: Session = Depends(get_db), user
                 over[key] = num
         if not over:
             manual.pop(sid, None)
-    _match_vcf_files(data, samples)
+    _match_vcf_files(data, _all_samples(d)["samples"])
     _save(db, d, data, user)
     return _state(run, d)
 
@@ -1065,7 +1074,7 @@ def rematch_vcf(run_number: str, db: Session = Depends(get_db), user: models.Use
     _editable(run)
     d = _draft(db, run)
     data = _data(d)
-    _match_vcf_files(data, _samples(d)["samples"])
+    _match_vcf_files(data, _all_samples(d)["samples"])
     _save(db, d, data, user)
     return _state(run, d)
 
@@ -1082,7 +1091,7 @@ def clear_vcf(run_number: str, name: Optional[str] = None, db: Session = Depends
     else:
         data["vcf_files"] = {}
         data["vcf_status_override"] = {}
-    _match_vcf_files(data, _samples(d)["samples"])
+    _match_vcf_files(data, _all_samples(d)["samples"])
     _save(db, d, data, user)
     return _state(run, d)
 
@@ -1216,6 +1225,42 @@ def save_checklist_post(run_number: str, body: TatRows, db: Session = Depends(ge
     return _apply_checklist(db, run, body, user, reopen=not locked)
 
 
+def mark_downloaded(db: Session, d: models.ConsolidatedDraft, user: models.User, sample_ids: Optional[list] = None):
+    """Notes that these samples' checklists (None = every sample of the run) were downloaded, for the
+    Checklist Tracker. A download is not an edit: the run's "updated" date and name stay as they were."""
+    data = _data(d)
+    if sample_ids is None:
+        sample_ids = [s["sample_id"] for s in _samples(d)["samples"]]
+    log = data.setdefault("checklist_tracker", {}).setdefault("downloads", {})
+    today = datetime.now().strftime("%d-%m-%Y")
+    for sid in sample_ids:
+        log[sid] = {"on": today, "by": user.full_name}
+    d.data_json = json.dumps(data)
+    flag_modified(d, "updated_at")  # keeps the old value instead of the on-update "now"
+    db.commit()
+
+
+def _apply_extra(data: dict, sid: str, row: dict):
+    """Checklist Given To / Received By (free text), Project File Status / Backup Status (Yes / No): kept per sample."""
+    for field, label in C.CHECKLIST_EXTRA:
+        if field not in row:
+            continue
+        v = re.sub(r"\s+", " ", str(row.get(field) or "").strip())
+        if len(v) > 200:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{label} is limited to 200 characters")
+        if field in C.YES_NO_FIELDS and v:
+            v = next((y for y in C.YES_NO if y.lower() == v.lower()), None)
+            if v is None:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{label} must be Yes or No")
+        mine = data["checklist_extra"].setdefault(sid, {})
+        if v:
+            mine[field] = v
+        else:
+            mine.pop(field, None)
+        if not mine:
+            data["checklist_extra"].pop(sid, None)
+
+
 def _apply_checklist(db: Session, run: models.Run, body: "TatRows", user: models.User, reopen: bool):
     d = _draft(db, run)
     data = _data(d)
@@ -1251,24 +1296,7 @@ def _apply_checklist(db: Session, run: models.Run, body: "TatRows", user: models
                 cur[field] = v
             else:
                 cur.pop(field, None)
-        # Collected by / Received (free text) and Project file status (Yes / No): kept per sample, shown in the sheet.
-        for field, label in C.CHECKLIST_EXTRA:
-            if field not in row:
-                continue
-            v = re.sub(r"\s+", " ", str(row.get(field) or "").strip())
-            if len(v) > 200:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{label} is limited to 200 characters")
-            if field == "project_file_status" and v:
-                v = next((y for y in C.YES_NO if y.lower() == v.lower()), None)
-                if v is None:
-                    raise HTTPException(status.HTTP_400_BAD_REQUEST, "Project file status must be Yes or No")
-            mine = data["checklist_extra"].setdefault(sid, {})
-            if v:
-                mine[field] = v
-            else:
-                mine.pop(field, None)
-            if not mine:
-                data["checklist_extra"].pop(sid, None)
+        _apply_extra(data, sid, row)
         if "status" in row:  # PASS / FAIL chosen by hand; empty = back to the automatic Status
             v = str(row.get("status") or "").strip().upper()
             if v not in ("", "PASS", "FAIL"):
@@ -1345,7 +1373,7 @@ async def upload_hs(run_number: str, files: List[UploadFile] = File(...), db: Se
     d = _draft(db, run)
     data = _data(d)
     uploaded = [(f.filename or "file", await _read_upload(f)) for f in files]
-    result, notes = C.parse_hs_files(uploaded, _samples(d)["samples"],
+    result, notes = C.parse_hs_files(uploaded, _all_samples(d)["samples"],
                                      {k: v.get("gen_id") for k, v in data["sample_info"].items()})
     if not result:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
@@ -1445,12 +1473,13 @@ def reopen_stage(run_number: str, stage: str, db: Session = Depends(get_db), use
 class RemoveSamplesBody(BaseModel):
     sample_ids: List[str]
     reason: str = ""
+    kind: str = ""  # "pending" / "cancelled" (marked on Sample Info, listed on the dashboard); "" = plain removal
 
 
 @router.post("/samples/remove")
 def remove_samples(run_number: str, body: RemoveSamplesBody, db: Session = Depends(get_db),
                    user: models.User = Depends(primary)):
-    """Takes samples out of this run's build (e.g. their files failed MD5sum): they no longer appear in
+    """Takes samples out of this run's build (marked Pending / Cancelled, or their files failed MD5sum): they no longer appear in
     any stage, the consolidated Excel or the mail report. Their entered data is kept, so restoring brings
     it back. The 'Standard AL' sheet of the workbook stays exactly as the RAW Excel was uploaded."""
     run = _run(db, run_number)
@@ -1467,6 +1496,8 @@ def remove_samples(run_number: str, body: RemoveSamplesBody, db: Session = Depen
     at = datetime.utcnow().isoformat(timespec="seconds") + "Z"
     for sid in body.sample_ids:
         data["removed"][sid] = {"reason": body.reason.strip(), "by": user.full_name, "at": at}
+        if body.kind in ("pending", "cancelled"):
+            data["removed"][sid]["kind"] = body.kind
     _save(db, d, data, user)
     return _state(run, d)
 
@@ -1581,6 +1612,8 @@ def download_stage(run_number: str, stage: str, with_previous: bool = False,
     xlsx = _partial_workbook(run, d, [_STAGE_SHEETS[x] for x in stages])
     suffix = f"{stage}_with_previous" if with_previous else stage
     save_export(xlsx, f"{run.run_number}_{suffix}.xlsx", run.run_number)
+    if "checklist" in stages:
+        mark_downloaded(db, d, user)
     return Response(xlsx, media_type=XLSX_TYPE,
                     headers={"Content-Disposition": f'attachment; filename="{run.run_number}_{suffix}.xlsx"'})
 
@@ -1647,7 +1680,8 @@ def checklist_pdf(run_number: str, which: str = "all", download: bool = False,
     if which not in ("all", "passed", "failed"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "which must be all, passed or failed")
     run = _run(db, run_number)
-    xlsx = _partial_workbook(run, _draft(db, run), ["Checklist"])
+    d = _draft(db, run)
+    xlsx = _partial_workbook(run, d, ["Checklist"])
     label = {"all": "Checklist", "passed": "Checklist - passed samples", "failed": "Checklist - failed samples"}[which]
     try:
         pdf = CP.build(xlsx, f"{run.run_number} {label}", which)
@@ -1655,6 +1689,8 @@ def checklist_pdf(run_number: str, which: str = "all", download: bool = False,
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"The Checklist PDF could not be built: {e}")
     name = f"{run.run_number}_checklist{'' if which == 'all' else '_' + which}.pdf"
     save_export(pdf, name, run.run_number)
+    mark_downloaded(db, d, user, None if which == "all" else [
+        sid for sid, st in _checklist_statuses(d).items() if str(st).upper().startswith("PASS") == (which == "passed")])
     return Response(pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'{"attachment" if download else "inline"}; filename="{name}"'})
 
@@ -1693,6 +1729,47 @@ def _checklist_statuses(d: models.ConsolidatedDraft) -> dict:
             _hs_eval(hs_cfg, data, sid), bool(hs_cfg), bool(data["hs"].get(sid)),
             (data["hs_notes"].get(sid) or {}).get("status"), _vcf_eval(vcf_cfg, data, sid), bool(vcf_cfg),
             bool(data["vcf"].get(sid)), v.get("gender_trf"), v.get("gender_igv"))
+    return out
+
+
+def _checklist_fail_reasons(d: models.ConsolidatedDraft, statuses: dict) -> dict:
+    """{sample_id: why} for the samples whose Checklist Status is FAIL, stage by stage."""
+    data = _data(d)
+    fp_cfg = FT.load(data.get("fastp_analysis") or "exome")
+    hs_cfg, vcf_cfg = _hs_cfg(data), _vcf_cfg(data)
+
+    def rules_text(cfg, res, values):
+        """The metrics that failed an HS / VCF rule, with the sample's values."""
+        mean = cfg.get("mode") == "mean"
+        rules = {} if mean else {r["id"]: r for r in cfg["rules"]}
+        names = [key if mean else rules[key]["metric"] for key, verdict in res["details"].items() if verdict == "fail"]
+        return ", ".join(f"{m} {(values or {}).get(m)}" + (" below the run mean" if mean else " outside the rule") for m in names)
+
+    out = {}
+    for sid, status_text in statuses.items():
+        if not str(status_text).upper().startswith("FAIL"):
+            continue
+        why = []
+        stages = str(status_text)
+        by_hand = data["status_override"].get(sid) == "FAIL"
+        info = data["sample_info"].get(sid) or {}
+        res = _fastp_eval(fp_cfg, data, sid)
+        if res is not None and res.get("pass") is False:
+            text = FT.explain(fp_cfg, (data["fastp"].get(sid) or {}).get("after") or {}, res)
+            why.append(f"Fastp: {text or res['label']}")
+        trf, igv = info.get("gender_trf"), info.get("gender_igv")
+        if C.gender_status(trf, igv) == "Mismatch":
+            why.append(f"Gender mismatch: TRF {trf}, IGV {igv}")
+        for name, cfg, store, ev in (("HS metrics", hs_cfg, "hs", _hs_eval), ("VCF QC", vcf_cfg, "vcf", _vcf_eval)):
+            if not by_hand and name not in stages:
+                continue
+            qc = ev(cfg, data, sid) if cfg else None
+            text = rules_text(cfg, qc, data[store].get(sid)) if qc and qc["key"] == "fail" else ""
+            if text or name in stages:
+                why.append(f"{name}: {text or 'marked Fail by hand'}")
+        if by_hand:
+            why.insert(0, "Status set to FAIL by hand")
+        out[sid] = "; ".join(why) or stages
     return out
 
 

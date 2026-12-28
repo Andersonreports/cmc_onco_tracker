@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .. import config, email_notify, mail_report, models, qc_summary
+from .. import config, email_notify, mail_report, models, qc_summary, run_pdf
 from ..database import get_db
 from ..deps import require_role
 from ..workflow import document_states
@@ -96,12 +96,27 @@ def _qc_summary(run: models.Run):
         return None
 
 
+def _pdf_summary(run: models.Run, edits: dict | None):
+    """The PDF's QC Summary page as (kind, runs) lines; None when it cannot be built."""
+    from .runs import _submitted_excel
+    att = _submitted_excel(run)
+    if att is None:
+        return None
+    try:
+        return run_pdf._summary_items(run_pdf.summary_plan(run.run_number, att.stored_path, edits))
+    except Exception:  # noqa: BLE001 - the mail then keeps the stage-wise sentences
+        logger.warning("PDF summary for %s could not be built for the report mail", run.run_number, exc_info=True)
+        return None
+
+
 def _report(db: Session, run: models.Run):
     draft = _draft(db, run, required=False)
     if draft is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This run has no consolidated data to report on")
     report = mail_report.build_report(run, draft, _approver(run))
-    report["qc_summary"] = qc_summary.apply_edits(_qc_summary(run), json.loads(draft.data_json or "{}").get("summary_edits"))
+    edits = json.loads(draft.data_json or "{}").get("summary_edits")
+    report["qc_summary"] = qc_summary.apply_edits(_qc_summary(run), edits)
+    report["summary_items"] = _pdf_summary(run, edits)
     return report, mail_report.render_html(report), mail_report.render_text(report)
 
 

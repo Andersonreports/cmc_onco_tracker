@@ -278,6 +278,38 @@ def _head_qc_counts(
     return counts
 
 
+def _held_samples(db: Session, year: str | None = None, month: str | None = None,
+                  run: str | None = None) -> list[dict]:
+    """Samples marked Pending / Cancelled on a run's Sample Info. Listed as soon as they are marked
+    (they are left out of the consolidated Excel, so no approval is waited for); a month / year filter
+    goes by the day they were marked."""
+    q = db.query(models.Run.run_number, models.ConsolidatedDraft).join(
+        models.ConsolidatedDraft, models.ConsolidatedDraft.run_id == models.Run.id)
+    if run:
+        q = q.filter(models.Run.run_number == run)
+    out = []
+    for run_number, draft in q.order_by(models.Run.run_number).all():
+        data = json.loads(draft.data_json or "{}")
+        held = {sid: h for sid, h in (data.get("removed") or {}).items() if h.get("kind")}
+        if not held:
+            continue
+        for s in json.loads(draft.samples_json)["samples"]:
+            h = held.get(s["sample_id"])
+            if not h:
+                continue
+            when = _parse_date(h.get("at")) or ("", "", "")
+            if not _in_period(when[0], when[1], year, month):
+                continue
+            info = (data.get("sample_info") or {}).get(s["sample_id"]) or {}
+            out.append({
+                "run": run_number, "sample_id": s["sample_id"], "sample_name": s.get("sample_name") or "",
+                "description": s.get("anderson_id") or "", "gen_id": info.get("gen_id") or "",
+                "test": info.get("test") or "", "date": when[2], "reason": h.get("reason") or "",
+                "qc": h["kind"].capitalize(),
+            })
+    return out
+
+
 def _scan(db: Session, run: str | None = None) -> dict:
     """Walk the work folders once: apply the approval gate, read each approved run's
     consolidated Excel, and gather what both the counts and the sample lists need."""
@@ -377,6 +409,8 @@ def _compute(db: Session, year: str | None = None, month: str | None = None, run
         tests, gen_ids = scan["tests"], scan["gen_ids"]
     # Runs: every run in the system — the same number as "Total runs" on the My Work page — or — with a month filter — those with a sample in it.
     run_total = len({s["run"] for s in picked}) if (year or month) else (db.query(models.Run).filter(models.Run.run_number == run).count() if run else db.query(models.Run).count())
+    qc = _head_qc_counts(db, processed, year, month)
+    qc["fail"] += len(_held_samples(db, year, month, run))  # the Pending card: failed + marked Pending / Cancelled
     return {
         "runs": {"total": run_total, "items": _run_items(db, scan, year, month, run)},
         # "total" is every sample with a test type, counted once — not the sum of the cards,
@@ -385,7 +419,7 @@ def _compute(db: Session, year: str | None = None, month: str | None = None, run
         "qc": {
             # Pass / Fail are the Primary Team Lead's own per-sample QC decisions from the
             # My Work sheet, so they follow every change the head makes there.
-            **_head_qc_counts(db, processed, year, month),
+            **qc,
             "resequence": sum(1 for g in gen_ids if g.endswith("A")),
         },
         "meta": {
@@ -424,7 +458,7 @@ def total_work_done(
 SAMPLE_LIST_LABELS = {
     "total": "Total samples",
     "pass": "QC pass",
-    "fail": "QC fail",
+    "fail": "QC fail / Pending / Cancelled",
     "resequence": "Resequence",
     # the test-type cards
     "wes": "WES",
@@ -502,6 +536,8 @@ def _sample_items(
     scan = _scan(db, run)
     if category in ("pass", "fail"):
         items = _qc_rows(db, scan["processed"], "Pass" if category == "pass" else "Fail", year, month)
+        if category == "fail":
+            items += _held_samples(db, year, month, run)
     else:
         if category == "total":
             pick = lambda s: s["has_test"]
@@ -567,7 +603,7 @@ def _build_pdf(data: dict) -> bytes:
         ]),
         ("QC", [
             ("Pass", qc["pass"], True),
-            ("Fail", qc["fail"], True),
+            ("Fail / Pending / Cancelled", qc["fail"], True),
             ("Resequence", qc["resequence"], True),
         ]),
     ]

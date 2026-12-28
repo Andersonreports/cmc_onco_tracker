@@ -136,24 +136,24 @@ class TrackerTest(unittest.TestCase):
 
     def test_checklist_sheet_has_collected_received_project_file_columns(self):
         from qc_hub.routers import consolidated as CR
-        rows = [{"sample_id": A[0], "collected_by": "  Ravi  K ", "received": "Courier 22-12", "project_file_status": "yes"},
+        rows = [{"sample_id": A[0], "collected_by": "  Ravi  K ", "received": "Courier 22-12", "project_file_status": "yes", "backup_status": "NO"},
                 {"sample_id": B[0], "project_file_status": "No"}]
         state = CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=rows), self.user, reopen=False)
-        self.assertEqual(state["checklist_columns"][-3:], ["Collected by", "Received", "Project file status"])
+        self.assertEqual(state["checklist_columns"][-4:], ["Checklist Given To", "Received By", "Project File Status", "Backup Status"])
         vals = {r["sample_id"]: r["values"] for r in state["checklist"]}
-        self.assertEqual(vals[A[0]][-3:], ["Ravi K", "Courier 22-12", "Yes"])
-        self.assertEqual(vals[B[0]][-3:], [None, None, "No"])
+        self.assertEqual(vals[A[0]][-4:], ["Ravi K", "Courier 22-12", "Yes", "No"])
+        self.assertEqual(vals[B[0]][-4:], [None, None, "No", None])
         # in the Excel: after Review, with Status still where it was
         d = CR._draft(self.db, self.f.r())
         wb = openpyxl.load_workbook(io.BytesIO(CR._partial_workbook(self.f.r(), d, ["Checklist"])))
         head = [c.value for c in wb["Checklist"][1]]
-        self.assertEqual(head[13:], ["Status", "itdose status", "Repeat Expansion", "Review", "Collected by", "Received", "Project file status"])
-        self.assertEqual([c.value for c in wb["Checklist"][2]][-3:], ["Ravi K", "Courier 22-12", "Yes"])
+        self.assertEqual(head[13:], ["Status", "itdose status", "Repeat Expansion", "Review", "Checklist Given To", "Received By", "Project File Status", "Backup Status"])
+        self.assertEqual([c.value for c in wb["Checklist"][2]][-4:], ["Ravi K", "Courier 22-12", "Yes", "No"])
         # bad input is refused; an empty value clears it
         with self.assertRaises(HTTPException):
             CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=[{"sample_id": A[0], "project_file_status": "maybe"}]), self.user, reopen=False)
         state = CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=[{"sample_id": A[0], "collected_by": ""}]), self.user, reopen=False)
-        self.assertIsNone({r["sample_id"]: r["values"] for r in state["checklist"]}[A[0]][-3])
+        self.assertIsNone({r["sample_id"]: r["values"] for r in state["checklist"]}[A[0]][-4])
 
     def test_pdf_has_two_pages_per_sample(self):
         resp = TR.checklist_pdf("R1", TR.PdfBody(sample_ids=[A[0]]), db=self.db, user=self.user)
@@ -164,6 +164,126 @@ class TrackerTest(unittest.TestCase):
         self.assertGreater(len(both.body), len(resp.body))
         with self.assertRaises(HTTPException):
             TR.checklist_pdf("R1", TR.PdfBody(sample_ids=["nope"]), db=self.db, user=self.user)
+
+    def dash(self):
+        return TR.dashboard(db=self.db, user=self.user)
+
+    def test_dashboard_counts_runs_and_samples(self):
+        d = self.dash()
+        self.assertEqual([r["run_number"] for r in d["runs"]], ["R1"])
+        self.assertEqual(d["runs"][0]["samples"], 2)
+        self.assertEqual(d["runs"][0]["state"], "not_started")
+        self.assertEqual(len(d["samples"]), 2)
+        self.assertEqual(len(d["people"]), 9)
+        everyone = {k: "X" for k in T.PEOPLE_KEYS}
+        self.put([{"sample_id": A[0], "fields": everyone}, {"sample_id": B[0], "fields": {"dq_reviewer": "Y"}}])
+        d = self.dash()
+        self.assertEqual(d["runs"][0]["counts"], {"not_started": 0, "in_progress": 1, "complete": 1})
+        self.assertEqual(d["runs"][0]["state"], "in_progress")
+        by = {s["anderson_id"]: s for s in d["samples"]}
+        self.assertEqual((by["AND001"]["state"], by["AND002"]["state"]), ("complete", "in_progress"))
+        self.assertEqual(by["AND002"]["values"]["dq_reviewer"], "Y")
+        self.assertEqual(d["runs"][0]["qc_pass"] + d["runs"][0]["qc_fail"], sum(1 for s in d["samples"] if s["qc"]))
+
+    def test_export_is_filtered_by_selection(self):
+        self.put([{"sample_id": A[0], "fields": {"dq_reviewer": "Nandhana", "receive_date": "05-12-2026"}}])
+
+        def sheet(sel):
+            resp = TR.export_checklists(TR.ExportBody(selection=sel), db=self.db, user=self.user)
+            self.assertIn(".xlsx", resp.headers["content-disposition"])
+            return openpyxl.load_workbook(io.BytesIO(resp.body))
+
+        wb = sheet(None)
+        rows = list(wb["Samples"].iter_rows(values_only=True))
+        head = list(rows[0])
+        self.assertEqual([r[2] for r in rows[1:]], ["AND001", "AND002"])
+        first = dict(zip(head, rows[1]))
+        self.assertEqual((first["Data QC Reviewer"], first["Sample Receive Date"], first["Steps done"], first["Checklist"]),
+                         ("Nandhana", "05-12-2026", "1/9", "In progress"))
+        self.assertTrue(first["Data QC Reviewer (filled on)"])
+        self.assertEqual(list(wb["Runs"].iter_rows(values_only=True))[1][2:6], (2, 0, 1, 1))
+        one = list(sheet({"R1": [B[0]]})["Samples"].iter_rows(values_only=True))
+        self.assertEqual([r[2] for r in one[1:]], ["AND002"])
+        with self.assertRaises(HTTPException):
+            TR.export_checklists(TR.ExportBody(selection={"nope": None}), db=self.db, user=self.user)
+
+    def test_downloads_are_recorded_and_the_dashboard_exports_both_views(self):
+        self.assertIsNone(self.get()["rows"][0]["downloaded"])
+        TR.checklist_pdf("R1", TR.PdfBody(sample_ids=[A[0]], preview=True), db=self.db, user=self.user)
+        self.assertIsNone(self.get()["rows"][0]["downloaded"])  # a preview is not a download
+        TR.checklist_pdf("R1", TR.PdfBody(sample_ids=[A[0]]), db=self.db, user=self.user)
+        rows = self.get()["rows"]
+        self.assertEqual(rows[0]["downloaded"]["by"], self.user.full_name)
+        self.assertIsNone(rows[1]["downloaded"])
+
+        resp = TR.export_dashboard(db=self.db, user=self.user)
+        wb = openpyxl.load_workbook(io.BytesIO(resp.body))
+        self.assertEqual(wb.sheetnames, ["Run view", "Sample view"])
+        head, run, total = list(wb["Run view"].iter_rows(values_only=True))
+        self.assertEqual(list(head), TR.OVERVIEW_HEAD)
+        self.assertEqual(run[1:], (2, 1, 0, 0, 2, 0, 2))
+        first = list(wb["Sample view"].iter_rows(values_only=True))
+        self.assertEqual(dict(zip(first[0], first[1]))["Downloaded"], "Yes")
+
+    def test_a_count_list_exports_only_its_samples_without_marking_them_downloaded(self):
+        resp = TR.export_list(TR.ListBody(title="Pending to backup", selection={"R1": [B[0]]}), db=self.db, user=self.user)
+        rows = list(openpyxl.load_workbook(io.BytesIO(resp.body))["Samples"].iter_rows(values_only=True))
+        self.assertEqual([r[1] for r in rows[1:]], ["AND002"])
+        self.assertIsNone(self.get()["rows"][1]["downloaded"])
+
+    def test_checklist_excel_has_every_field_of_the_form(self):
+        resp = TR.export_checklists(TR.ExportBody(selection={"R1": [A[0]]}), db=self.db, user=self.user)
+        head = [c.value for c in openpyxl.load_workbook(io.BytesIO(resp.body))["Samples"][1]]
+        for _, label, _ in T.AUTO_FIELDS:
+            self.assertTrue(label in head or label.startswith(("Sample Receive", "Raw data", "Repeat")), label)
+        self.assertIn("Checklist Given To", head)
+        self.assertTrue(self.get()["rows"][0]["downloaded"])
+
+    def test_handover_details_and_team(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(TR, "_team_path", return_value=Path(tmp) / "team.json"):
+            self.assertEqual(TR.get_team(user=self.user), {"names": []})
+            self.assertEqual(TR.save_team(TR.TeamBody(names=[" Ravi  K ", "ravi k", "", "Meena"]), user=self.user), {"names": ["Ravi K", "Meena"]})
+            self.assertEqual(self.dash()["team"], ["Ravi K", "Meena"])
+        out = TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields={
+            "collected_by": "Ravi K", "received": " Meena ", "project_file_status": "yes", "backup_status": "no"}), db=self.db, user=self.user)
+        self.assertEqual(out["extra"], {"collected_by": "Ravi K", "received": "Meena", "project_file_status": "Yes", "backup_status": "No"})
+        for bad in ({"backup_status": "maybe"}, {"nope": "x"}):
+            with self.assertRaises(HTTPException, msg=bad):
+                TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields=bad), db=self.db, user=self.user)
+        with self.assertRaises(HTTPException):
+            TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id="nope", fields={}), db=self.db, user=self.user)
+        d = self.dash()
+        counts = d["runs"][0]["stage_counts"]
+        self.assertEqual((counts["collected_by"]["done"], counts["received"]["done"]), (1, 1))
+        self.assertEqual((counts["project_file_status"], counts["backup_status"]), ({"done": 1, "no": 0}, {"done": 0, "no": 1}))
+        self.assertEqual({s["anderson_id"]: s["extra"]["backup_status"] for s in d["samples"]}, {"AND001": "No", "AND002": ""})
+
+    def test_details_list_every_field_of_the_checklist(self):
+        self.put([{"sample_id": A[0], "fields": {"dq_reviewer": "Nandhana"}}])
+        TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields={"backup_status": "Yes"}), db=self.db, user=self.user)
+        out = TR.sample_details(TR.DetailsBody(run_number="R1", sample_ids=[A[0], "nope"]), db=self.db, user=self.user)
+        self.assertEqual(list(out), [A[0]])
+        secs = {s["name"]: {f["label"]: f for f in s["fields"]} for s in out[A[0]]["sections"]}
+        self.assertEqual(list(secs), ["Sample", "Sample Info", "Sample QC", "Reporting", "Checklist steps", "Hand-over"])
+        self.assertEqual(secs["Sample"]["Anderson ID"]["value"], "AND001")
+        self.assertEqual(len(secs["Sample QC"]), sum(1 for *_, sec in T.AUTO_FIELDS if sec == "Sample QC"))
+        self.assertEqual(secs["Checklist steps"]["Data QC Reviewer"]["value"], "Nandhana")
+        self.assertTrue(secs["Checklist steps"]["Data QC Reviewer"]["on"])
+        self.assertEqual(secs["Hand-over"]["Backup Status"]["value"], "Yes")
+
+    def test_bulk_download_is_a_zip_of_run_pdfs(self):
+        import zipfile
+        resp = TR.checklists_zip(TR.ZipBody(run_numbers=["R1", "R1"]), db=self.db, user=self.user)
+        self.assertIn(".zip", resp.headers["content-disposition"])
+        z = zipfile.ZipFile(io.BytesIO(resp.body))
+        self.assertEqual(len(z.namelist()), 1)
+        self.assertTrue(z.read(z.namelist()[0]).startswith(b"%PDF"))
+        for bad in ([], ["nope"]):
+            with self.assertRaises(HTTPException):
+                TR.checklists_zip(TR.ZipBody(run_numbers=bad), db=self.db, user=self.user)
 
     def test_specimen_and_family_rules(self):
         self.assertEqual(T.specimen_type("Baby AF", "AND1"), "AF")

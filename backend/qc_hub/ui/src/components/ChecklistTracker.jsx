@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, downloadChecklistPdf } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { api, downloadChecklistExport, downloadChecklistPdf, previewChecklistPdf } from "../api";
 import { useFileDrop } from "../dropFiles";
 import { Alert, Icon, Spinner } from "./ui";
+import { STATE, STATES, StatePill } from "./ChecklistDashboard";
+import { Modal } from "./ChecklistDialogs";
 
 const ACCEPT = ".xlsx,.csv,.tsv,.txt";
-const STATES = [
-  { id: "not_started", label: "Not started", tone: "bg-slate-100 text-slate-600", dot: "bg-slate-400" },
-  { id: "in_progress", label: "In progress", tone: "bg-amber-50 text-amber-700", dot: "bg-amber-500" },
-  { id: "complete", label: "Complete", tone: "bg-emerald-50 text-emerald-700", dot: "bg-emerald-500" },
-];
-const STATE = Object.fromEntries(STATES.map((s) => [s.id, s]));
 // The four values the QC data does not carry; typed or uploaded. (key, label, placeholder)
 const DATE_FIELDS = [
   ["receive_date", "Sample Receive Date", "DD-MM-YYYY"],
@@ -23,71 +19,13 @@ const INPUT = "w-full min-w-[7rem] rounded-md border border-slate-200 bg-white p
 
 const isPass = (s) => String(s || "").toUpperCase().startsWith("PASS");
 
-function StatePill({ id }) {
-  const s = STATE[id];
-  return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${s.tone}`}><span className={`w-1.5 h-1.5 rounded-full ${s.dot}`} />{s.label}</span>;
-}
-
-/** Post-processing → Checklist → Checklist tracker: pick a run, then track who did each step of the checklist for
- *  every sample, or print the checklist form filled in from the run's QC data (Checklist automation). */
-export default function ChecklistTracker({ refreshKey }) {
-  const [items, setItems] = useState(null);
-  const [error, setError] = useState(null);
-  const [q, setQ] = useState("");
-  const [run, setRun] = useState(null);
-
-  useEffect(() => {
-    api.consolidatedRuns().then((r) => { setItems(r); setError(null); }).catch((e) => setError(e.message));
-  }, [refreshKey, run]);
-
-  const matches = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    return (items || []).filter((i) => i.standard_al && (!t || String(i.run_number).toLowerCase().includes(t)));
-  }, [items, q]);
-
-  if (run) return <TrackerRun runNumber={run} onBack={() => setRun(null)} />;
-
-  return (
-    <section className="card overflow-hidden">
-      <header className="p-4 sm:p-5 flex flex-wrap items-center gap-3 border-b border-slate-200">
-        <p className="flex-1 min-w-[10rem] text-sm text-slate-600">
-          {items ? <><span className="font-bold text-slate-900 tabular-nums">{matches.length}</span> run{matches.length === 1 ? "" : "s"} · </> : null}
-          Track each sample through the checklist, or print the filled-in checklist form
-        </p>
-        <div className="relative w-full sm:w-60">
-          <Icon name="search" size={15} className="absolute left-3 top-3 text-slate-400" />
-          <input className="field pl-9" placeholder="Search run number…" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-      </header>
-      {error && <div className="p-5"><Alert kind="error">{error}</Alert></div>}
-      {!items && !error && <div className="py-10 flex justify-center"><Spinner /></div>}
-      {items && matches.length === 0 && (
-        <p className="px-5 py-10 text-center text-sm text-slate-500">{items.length ? "No runs match that." : "No runs yet."}</p>
-      )}
-      {matches.length > 0 && (
-        <ul className="divide-y divide-slate-200 max-h-[70vh] overflow-auto">
-          {matches.map((item) => (
-            <li key={item.run_number}>
-              <button onClick={() => setRun(item.run_number)}
-                className="w-full text-left px-4 sm:px-5 py-3.5 min-h-[48px] hover:bg-brand-50/50 focus:bg-brand-50/50 focus:outline-none transition-colors flex items-center gap-3">
-                <span className="w-9 h-9 shrink-0 grid place-items-center rounded-lg bg-brand-50 text-brand-700"><Icon name="listChecks" size={17} /></span>
-                <span className="font-mono font-bold text-sm flex-1 truncate">{item.run_number}</span>
-                <span className="text-xs text-slate-500 hidden sm:block">{item.standard_al.sample_count} samples</span>
-                <Icon name="chevronRight" size={15} className="text-slate-300 shrink-0" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function TrackerRun({ runNumber, onBack }) {
+/** One run's tracker, opened from the Checklist page: the fill-in table (who did each step, dates) or the
+ *  checklist forms (one sample's form, editable, printable). */
+export function TrackerRun({ runNumber, tab0 = "tracker", sample0, onBack, backLabel = "Back" }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null); // save | upload
-  const [tab, setTab] = useState("tracker"); // tracker | automation
+  const [tab, setTab] = useState(tab0); // tracker | automation
   const [edits, setEdits] = useState({}); // { sample_id: { field: value } }
   const [uploaded, setUploaded] = useState(null); // result of the last Excel upload
 
@@ -128,25 +66,17 @@ function TrackerRun({ runNumber, onBack }) {
     return n;
   });
 
-  const tabBtn = (id, label, icon) => (
-    <button type="button" onClick={() => setTab(id)} role="tab" aria-selected={tab === id}
-      className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${tab === id ? "bg-brand-700 text-white shadow-sm" : "text-slate-600 hover:bg-white hover:text-brand-800"}`}>
-      <Icon name={icon} size={15} className={tab === id ? "text-white" : "text-slate-400"} />{label}
-    </button>
-  );
-
   return (
     <section className="card overflow-hidden" data-compact-hero>
       <header className="px-4 sm:px-6 py-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-3">
-        <button className="btn-ghost py-1.5 px-3 text-xs" onClick={back}><Icon name="arrowLeft" size={14} /> All runs</button>
+        <button className="btn-ghost py-1.5 px-3 text-xs" onClick={back}><Icon name="arrowLeft" size={14} /> {backLabel}</button>
         <div className="min-w-0 mr-auto">
-          <h2 className="text-lg font-bold text-slate-900 leading-tight">Checklist tracker <span className="font-mono text-brand-700">· {runNumber}</span></h2>
+          <h2 className="text-lg font-bold text-slate-900 leading-tight">{tab === "tracker" ? "Fill missing details" : "Checklist forms"} <span className="font-mono text-brand-700">· {runNumber}</span></h2>
           <p className="text-xs text-slate-500">{view ? `${view.rows.length} samples` : "Loading…"}{view?.run_no ? ` · ${view.run_no}` : ""}</p>
         </div>
-        <div role="tablist" aria-label="Checklist tracker sections" className="flex gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-slate-200">
-          {tabBtn("tracker", "Tracker", "listChecks")}
-          {tabBtn("automation", "Checklist automation", "file")}
-        </div>
+        {tab === "tracker"
+          ? <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs" onClick={() => setTab("automation")}><Icon name="file" size={14} /> Checklist forms</button>
+          : <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs" onClick={() => setTab("tracker")}><Icon name="listChecks" size={14} /> Back to fill missing details</button>}
         {dirty && (
           <button className="btn-primary !py-1 !px-3 text-xs" disabled={!!busy} onClick={save}>
             {busy === "save" ? <Spinner /> : <Icon name="check" size={14} />} Save {Object.keys(edits).length} changed
@@ -161,7 +91,7 @@ function TrackerRun({ runNumber, onBack }) {
           <TrackerTable view={view} val={val} setVal={setVal} edits={edits} setEdits={setEdits} busy={busy} upload={upload} uploaded={uploaded} dismissUpload={() => setUploaded(null)} />
         )}
         {view && view.rows.length > 0 && tab === "automation" && (
-          <Automation runNumber={runNumber} view={view} dirty={dirty} save={save} saving={busy === "save"} setView={setView} setError={setError} />
+          <Automation runNumber={runNumber} sample0={sample0} view={view} dirty={dirty} save={save} saving={busy === "save"} setView={setView} setError={setError} />
         )}
       </div>
     </section>
@@ -285,7 +215,7 @@ function TrackerTable({ view, val, setVal, edits, setEdits, busy, upload, upload
                 <tr key={r.sample_id} className="hover:bg-brand-50/30">
                   <td className="px-2 py-1.5 border-b border-slate-100 text-center"><input type="checkbox" aria-label={`Select ${r.anderson_id}`} checked={picked.has(r.sample_id)} onChange={() => toggle(r.sample_id)} /></td>
                   <td className="px-3 py-1.5 border-b border-slate-100 sticky left-0 bg-white">
-                    <div className="font-mono font-bold text-slate-800">{r.anderson_id}</div>
+                    <div className="font-semibold tabular-nums tracking-tight text-slate-800">{r.anderson_id}</div>
                     <div className="text-[0.7rem] text-slate-500 max-w-[11rem] truncate" title={r.sample_name}>{r.sample_name}</div>
                   </td>
                   <td className="px-3 py-1.5 border-b border-slate-100">
@@ -343,10 +273,10 @@ const TRACKER_KEYS = new Set(["receive_date", "raw_received", "tat", "repeat", "
 const STATUS_KEYS = new Set(["md5_raw", "md5_vcf"]); // PASS / FAIL boxes on the form
 const GENDER_KEYS = new Set(["gender_trf", "gender_igv", "project_gender"]); // Male / Female boxes on the form
 
-function Automation({ runNumber, view, dirty, save, saving, setView, setError }) {
+function Automation({ runNumber, sample0, view, dirty, save, saving, setView, setError }) {
   const [data, setData] = useState(null);
   const [picked, setPicked] = useState(() => new Set(view.rows.map((r) => r.sample_id)));
-  const [current, setCurrent] = useState(view.rows[0]?.sample_id);
+  const [current, setCurrent] = useState(view.rows.some((r) => r.sample_id === sample0) ? sample0 : view.rows[0]?.sample_id);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(null); // pdf | one | defaults | edits
   const [defaults, setDefaults] = useState(view.defaults);
@@ -354,6 +284,9 @@ function Automation({ runNumber, view, dirty, save, saving, setView, setError })
   const [draft, setDraft] = useState({}); // edits not saved yet: { sample_id: { key: value } }
 
   const load = () => api.checklistTracker.forms(runNumber).then(setData).catch((e) => setError(e.message));
+  useEffect(() => { // opened from the dashboard on one sample: bring it into view in the list, once
+    if (sample0) document.querySelector(`[data-sid="${CSS.escape(sample0)}"]`)?.scrollIntoView({ block: "nearest" });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [runNumber, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const t = query.trim().toLowerCase();
@@ -391,6 +324,19 @@ function Automation({ runNumber, view, dirty, save, saving, setView, setError })
     setBusy(key); setError(null);
     try { await downloadChecklistPdf(runNumber, ids); } catch (e) { setError(e.message); } finally { setBusy(null); }
   };
+  const excel = async () => {
+    if (draftCount && !(await saveEdits())) return;
+    setBusy("excel"); setError(null);
+    try { await downloadChecklistExport({ [runNumber]: chosen }); } catch (e) { setError(e.message); } finally { setBusy(null); }
+  };
+  const [preview, setPreview] = useState(null); // { url, id } of the form shown in the popup
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+  const showPreview = async () => {
+    if (draftCount && !(await saveEdits())) return;
+    setBusy("preview"); setError(null);
+    try { setPreview({ url: URL.createObjectURL(await previewChecklistPdf(runNumber, [current])), id: form.anderson_id }); }
+    catch (e) { setError(e.message); } finally { setBusy(null); }
+  };
   const defaultsChanged = defaults.assembly !== view.defaults.assembly || defaults.bed !== view.defaults.bed;
   const saveDefaults = async () => {
     setBusy("defaults"); setError(null);
@@ -411,6 +357,10 @@ function Automation({ runNumber, view, dirty, save, saving, setView, setError })
           {GENDER_KEYS.has(key) ? (
             <select id={`f-${key}`} className={cls} value={v} onChange={(e) => setField(sid, key, e.target.value)}>
               <option value="">{empty}</option><option>Male</option><option>Female</option>
+            </select>
+          ) : key === "gene_panel" ? (
+            <select id={`f-${key}`} className={cls} value={v} onChange={(e) => setField(sid, key, e.target.value)}>
+              <option value="">{empty}</option><option>Yes</option><option>No</option>
             </select>
           ) : key === "family" ? (
             <select id={`f-${key}`} className={cls} value={v} onChange={(e) => setField(sid, key, e.target.value)}>
@@ -434,12 +384,6 @@ function Automation({ runNumber, view, dirty, save, saving, setView, setError })
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl bg-brand-50/60 ring-1 ring-brand-100 px-4 py-3 text-xs text-slate-600 leading-relaxed">
-        <p className="font-semibold text-slate-800 text-sm">Checklist automation</p>
-        Fills the checklist form from this run's QC data (Sample Info, Fastp, HS metrics, VCF QC, TAT sheet) and the names saved in the tracker, then prints it as a PDF in the
-        checklist template's layout. Every value below can be edited for the sample (the PDF uses what you see); the ↻ button on an edited value gives the one from the QC data back.
-        Anything left empty prints blank for hand entry, as do the tertiary analysis and data mining ticks and the variants page.
-      </div>
       {dirty && (
         <Alert kind="warn">
           The Tracker tab has unsaved changes; the form uses what is saved.{" "}
@@ -463,10 +407,10 @@ function Automation({ runNumber, view, dirty, save, saving, setView, setError })
           </div>
           <ul className="overflow-auto divide-y divide-slate-100">
             {shown.map((r) => (
-              <li key={r.sample_id} className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer ${r.sample_id === current ? "bg-brand-50" : "hover:bg-slate-50"}`} onClick={() => setCurrent(r.sample_id)}>
+              <li key={r.sample_id} data-sid={r.sample_id} className={`flex items-center gap-2 px-3 py-2 text-xs cursor-pointer ${r.sample_id === current ? "bg-brand-50" : "hover:bg-slate-50"}`} onClick={() => setCurrent(r.sample_id)}>
                 <input type="checkbox" aria-label={`Include ${r.anderson_id}`} checked={picked.has(r.sample_id)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(r.sample_id)} />
                 <div className="min-w-0 flex-1">
-                  <div className="font-mono font-bold text-slate-800">{r.anderson_id}</div>
+                  <div className="font-semibold tabular-nums tracking-tight text-slate-800">{r.anderson_id}</div>
                   <div className="truncate text-slate-500">{r.sample_name}</div>
                 </div>
                 {(draft[r.sample_id] || data?.edited?.[r.sample_id]) && <span className="text-[0.65rem] font-bold text-amber-600" title="Has values edited by hand">edited</span>}
@@ -486,6 +430,19 @@ function Automation({ runNumber, view, dirty, save, saving, setView, setError })
             <button className="btn-primary !py-1.5 !px-3 text-xs" disabled={!!busy || !chosen.length} onClick={() => pdf(chosen, "pdf")}>
               {busy === "pdf" ? <Spinner /> : <Icon name="download" size={14} />} Download PDF ({chosen.length} sample{chosen.length === 1 ? "" : "s"})
             </button>
+            <button className="btn-ghost !py-1.5 !px-3 text-xs" disabled={!!busy || !chosen.length} onClick={excel} title="Every field of the chosen samples' checklists, one row per sample">
+              {busy === "excel" ? <Spinner /> : <Icon name="table" size={14} />} Download Excel
+            </button>
+            {form && (
+              <button className="btn-ghost !py-1.5 !px-3 text-xs" disabled={!!busy} onClick={showPreview}>
+                {busy === "preview" ? <Spinner /> : <Icon name="eye" size={14} />} Preview
+              </button>
+            )}
+            {preview && (
+              <Modal fill expandable title="Checklist preview" subtitle={preview.id} onClose={() => setPreview(null)}>
+                <iframe title={`Checklist of ${preview.id}`} src={`${preview.url}#navpanes=0&view=FitH`} className="block w-full h-full border-0 bg-slate-100" />
+              </Modal>
+            )}
             {form && (
               <button className="btn-ghost !py-1.5 !px-3 text-xs" disabled={!!busy} onClick={() => pdf([current], "one")}>
                 {busy === "one" ? <Spinner /> : <Icon name="file" size={14} />} Only {form.anderson_id}

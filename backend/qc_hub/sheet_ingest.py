@@ -295,7 +295,7 @@ def read_sample_metrics(file_path: str) -> dict:
                 label_col = next(j for j, c in enumerate(rows[start][:3]) if c is not None and _name_key(c) == "genomesize")
                 ids_row = hs_id_row(rows, start, label_col)
                 metric_rows = [r for r in rows[start:] if label_col < len(r) and _cell_value(r[label_col]) is not None
-                               and _name_key(r[label_col]) not in ("status", "review")]
+                               and _name_key(r[label_col]) not in ("status", "reason", "review")]
                 hs_metrics = [str(r[label_col]).strip() for r in metric_rows]
                 for j, sid in enumerate(ids_row):
                     sid = _cell_value(sid)

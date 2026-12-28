@@ -70,6 +70,7 @@ export const STAGES = [
   {
     id: "pdf_uploaded",
     role: "primary_team",
+    roles: ["primary_team", "primary_head"],
     title: "Consolidated PDF upload",
     logVerb: "uploaded the consolidated PDF",
     heading: "Upload consolidated PDF",

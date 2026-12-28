@@ -27,7 +27,16 @@ def _reason_key(part: str) -> str:
     return re.split(r"\s+\(|\s+-?\d", part.strip())[0].strip() or part.strip()
 
 
-def _names(failures: list, limit: int = 3) -> str:
+def reason_counts(rows: list) -> list:
+    """[(reason, number of samples)], most common first: the reason without each sample's own values."""
+    groups: dict = {}
+    for r in rows:
+        for k in {_reason_key(p) for p in str(r["reason"]).split("; ")}:
+            groups[k] = groups.get(k, 0) + 1
+    return sorted(groups.items(), key=lambda kv: (-kv[1], kv[0]))  # fixed order, so an edit's base sentence stays comparable
+
+
+def sample_names(failures: list, limit: int = 3) -> str:
     names = [f["sample"] for f in failures[:limit]]
     return ", ".join(names) + (f" and {len(failures) - limit} more" if len(failures) > limit else "")
 
@@ -48,17 +57,13 @@ def _stage_sentence(st: dict) -> str:
     if st["failed"]:
         s += f" and {st['failed']} failed"
         if st["id"] == "checklist":
-            s += f" with a TRF / IGV gender mismatch ({_names(st['failures'])})"
+            s += f" with a TRF / IGV gender mismatch ({sample_names(st['failures'])})"
         else:
-            groups: dict = {}
-            for f in st["failures"]:
-                for k in {_reason_key(p) for p in str(f["reason"]).split("; ")}:
-                    groups[k] = groups.get(k, 0) + 1
-            top = sorted(groups.items(), key=lambda kv: (-kv[1], kv[0]))  # fixed order, so an edit's base sentence stays comparable
+            top = reason_counts(st["failures"])
             shown = ", ".join(f"{k} ({_plural(n)})" for k, n in top[:4]) + (f" and {len(top) - 4} more checks" if len(top) > 4 else "")
             s += f" - failed on {shown}"
             if st["failed"] <= 3:
-                s += f" [{_names(st['failures'])}]"
+                s += f" [{sample_names(st['failures'])}]"
     if st["pending"]:
         s += f"; {_plural(st['pending'])} incomplete (data missing)"
     return s + "."
@@ -79,7 +84,7 @@ def build(excel_path: str) -> dict:
             "applicable": st["status"] != "not_applicable" and bool(c),
             "note": _plain(st["summary"]) if not c else "",
             # Failed samples with the reason; incomplete ones (data missing) are kept apart.
-            "failures": [{"sample": r["sample"], "reason": r["reason"]} for r in st["reasons"]
+            "failures": [{"sid": r.get("sid"), "sample": r["sample"], "reason": r["reason"]} for r in st["reasons"]
                          if r.get("kind") in ("fail", "mismatch")],
             "incomplete": [{"sample": r["sample"], "reason": r["reason"]} for r in st["reasons"]
                            if r.get("kind") == "pending" and r["sample"] != "—"],

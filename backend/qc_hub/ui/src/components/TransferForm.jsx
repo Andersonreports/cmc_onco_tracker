@@ -16,8 +16,9 @@ function StepHeading({ n, title, hint }) {
   );
 }
 
-/** Step 1–2: Wet Lab records that a run's raw data has been transferred to the common drive,
- * and (optionally) sends the RAW Excel to the Primary Team through the website. */
+/** Step 1–2: records that a run's raw data has been transferred to the common drive,
+ * and (optionally) sends the RAW Excel to the Primary Team through the website.
+ * Shown in Run input, and in Wet Lab's My work. */
 export default function TransferForm({ onCreated }) {
   const [runNumber, setRunNumber] = useState("");
   const [method, setMethod] = useState("drive"); // drive | upload

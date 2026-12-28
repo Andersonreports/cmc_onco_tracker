@@ -19,7 +19,9 @@ from pathlib import Path
 import openpyxl
 from openpyxl.styles import Font, PatternFill
 
+from . import qc_rules as QR
 from .sheet_ingest import _name_key, hs_id_row, is_hs_sheet, read_sample_metrics
+from .tat_sheet import own_run_label
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "assets" / "consolidated_template.xlsx"
 
@@ -867,6 +869,9 @@ def gender_status(trf, igv) -> str:
     return "Match" if a == b else "Mismatch"
 
 
+VCF_STATUS_HEAD = "Variant Table Status"  # the VCF QC (variant) table's own Status column
+NOT_CHECKED = "Not checked"  # data there, but the VCF QC criteria are switched off
+
 _SAMPLE_TYPES = ("AF", "CVS", "POC")
 
 
@@ -886,8 +891,11 @@ def info_with_extras(info: dict, al: dict) -> dict:
 
 
 def sample_type(*texts) -> str:
-    """AF, CVS or POC when the sample name / Anderson ID carries that tag as a word; any other sample is PB.
-    Same rule as the Hub's sample-type chips (ui.jsx sampleTypes)."""
+    """AFCC when the sample name (the first text) ends with that tag; else AF, CVS or POC when the sample name /
+    Anderson ID carries the tag as a word; any other sample is PB. Same rule as the Hub's sample-type chips
+    (ui.jsx sampleTypes)."""
+    if texts and re.search(r"(^|[^a-z])AFCC[\s)\]]*$", str(texts[0] or ""), re.I):
+        return "AFCC"
     s = " ".join(str(t or "") for t in texts)
     found = [t for t in _SAMPLE_TYPES if re.search(rf"(^|[^a-z]){t}([^a-z]|$)", s, re.I)]
     return ", ".join(found) or "PB"
@@ -943,8 +951,11 @@ def checklist_status(fastp_res, hs_res, hs_rules: bool, has_hs: bool, hs_manual,
     return "FAIL – " + ", ".join(failed) if failed else "PASS"
 
 
-# Hand-entered Checklist columns after Review: (key, header). "Project file status" is Yes / No.
-CHECKLIST_EXTRA = [("collected_by", "Collected by"), ("received", "Received"), ("project_file_status", "Project file status")]
+# Hand-entered Checklist columns after Review: (key, header). Project File Status and Backup Status are Yes / No.
+CHECKLIST_EXTRA = [("collected_by", "Checklist Given To"), ("received", "Received By"),
+                   ("project_file_status", "Project File Status"), ("backup_status", "Backup Status")]
+YES_NO_FIELDS = ("project_file_status", "backup_status")
+EXTRA_OLD_NAMES = {"collected_by": ("Collected by",), "received": ("Received",), "project_file_status": ("Project file status",)}  # headers of earlier sheets
 YES_NO = ("Yes", "No")
 
 
@@ -1093,14 +1104,15 @@ def parse_consolidated_workbook(path: str, samples: list[dict]) -> tuple[dict, l
                         # Status: only PASS / FAIL… (older sheets had Match / Mismatch there, which is not a status).
                         if v and (field != "status" or v[:4].upper() in ("PASS", "FAIL")):
                             out[field][sid] = v
-                for field, _ in CHECKLIST_EXTRA:
-                    c = keys.index(_name_key(dict(CHECKLIST_EXTRA)[field])) if _name_key(dict(CHECKLIST_EXTRA)[field]) in keys else None
+                for field, label in CHECKLIST_EXTRA:
+                    name = next((n for n in (label, *EXTRA_OLD_NAMES.get(field, ())) if _name_key(n) in keys), None)
+                    c = keys.index(_name_key(name)) if name else None
                     if c is None:
                         continue
                     for r in rows[h + 1:]:
                         sid = by_and.get((text(r[and_c]) or "").lower()) if and_c < len(r) else None
                         v = text(r[c]) if sid and c < len(r) else None
-                        if v and field == "project_file_status":
+                        if v and field in YES_NO_FIELDS:
                             v = next((y for y in YES_NO if y.lower() == v.lower()), None)  # anything else is not a Yes / No
                         if v:
                             out["checklist_extra"].setdefault(sid, {})[field] = v
@@ -1199,7 +1211,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
 
     tpl = openpyxl.load_workbook(TEMPLATE_PATH)
     N = len(ordered)
-    label = run_label or run_number
+    label = own_run_label(run_label, run_number)
     plat = (platform + " ") if platform else ""
     formula_values: dict = {}  # (sheet, coord) -> displayed value of a formula cell
 
@@ -1342,11 +1354,22 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         qc = (hs_qc or {}).get(sid)
         status_val = notes.get("status") or (qc["label"] if qc else None)
         review_val = notes.get("review")
-        for r, val in ((56, status_val), (57, review_val)):
+        reason_val = None
+        if "fail" in str(status_val or "").lower():
+            reason_val = (qc or {}).get("reason") or QR.BY_HAND
+        for r, val in ((56, status_val), (57, reason_val), (58, review_val)):
             _copy_style(t.cell(55, 2), ws.cell(r, c, val))
+        if reason_val:
+            cell = ws.cell(57, c)
+            align = copy(cell.alignment)
+            align.wrap_text = True
+            cell.alignment = align
+            chars = max(1, int(ws.column_dimensions[col].width or t.column_dimensions["B"].width or 15) - 2)
+            lines = -(-len(reason_val) // chars) + reason_val.count(";")
+            ws.row_dimensions[57].height = max(ws.row_dimensions[57].height or 15, 14 * lines)
         ws.column_dimensions[col].width = (t.column_dimensions["B"].width or 15)
-    # Status and Review row labels in column A
-    for r, h in ((56, "Status"), (57, "Review")):
+    # Status, Reason and Review row labels in column A
+    for r, h in ((56, "Status"), (57, "Reason"), (58, "Review")):
         _copy_style(t.cell(55, 1), ws.cell(r, 1, h))
     for rng in t.merged_cells.ranges:
         c1, r1, c2, r2 = _cell_range(rng)
@@ -1358,7 +1381,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
     t = tpl["Fastp"]
     ws = wb.create_sheet("VCF QC")
     vf = vcf_fields_shown(vcf)
-    head = ["S.No", "Sample_ID", "Sample_Name", "Gen_ID"] + [f[2] for f in vf] + (["Status"] if vcf_rules else [])
+    head = ["S.No", "Sample_ID", "Sample_Name", "Gen_ID"] + [f[2] for f in vf] + [VCF_STATUS_HEAD, "Reason"]
     ws.cell(1, 1, f"{plat}Run-{label} VCF QC")
     _copy_style(t.cell(1, 1), ws.cell(1, 1))
     for c, h in enumerate(head, 1):
@@ -1368,9 +1391,16 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         sid = s["sample_id"]
         v = (vcf or {}).get(sid) or {}
         qc = (vcf_qc or {}).get(sid)
-        row = [i, sid, s["sample_name"], (info.get(sid) or {}).get("gen_id")] + [v.get(f[1]) for f in vf] + ([qc["label"] if qc else None] if vcf_rules else [])
+        row = [i, sid, s["sample_name"], (info.get(sid) or {}).get("gen_id")] + [v.get(f[1]) for f in vf] + [qc["label"] if qc else NOT_CHECKED if v and not vcf_rules else None, (qc or {}).get("reason")]
         for c, val in enumerate(row, 1):
             _copy_style(t.cell(4, min(c, 12)), ws.cell(2 + i, c, val), plain_fill=True)
+        cell = ws.cell(2 + i, len(head))  # the Reason: wrapped, the row as tall as its text
+        align = copy(cell.alignment)
+        align.wrap_text = True
+        cell.alignment = align
+        if cell.value:
+            ws.row_dimensions[2 + i].height = 14 * -(-len(cell.value) // 55)
+    ws.column_dimensions[openpyxl.utils.get_column_letter(len(head))].width = 60
 
     # ---- Checklist
     t = tpl["Checklist"]

@@ -316,7 +316,7 @@ export default function SampleListDialog({ category, period, title, tone, onClos
                       <td className="px-3 py-2.5 font-mono text-xs text-slate-600 whitespace-nowrap">{s.run}</td>
                       {showQc && (
                         <td className="px-3 py-2.5">
-                          {s.qc && <span className={`chip ${QC_CHIP[s.qc] || ""}`}>{s.qc}</span>}
+                          {s.qc && <span className={`chip ${QC_CHIP[s.qc] || "bg-amber-50 text-amber-800"}`} title={s.reason || undefined}>{s.qc}</span>}
                         </td>
                       )}
                       <td className="pr-4 text-slate-300">

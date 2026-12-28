@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import ReSeqTag from "./ReSeqTag"
 import { createPortal } from "react-dom";
 import { api, checklistPdf, downloadChecklistSubset, downloadFastpHtmlExcel, downloadGeneratedConsolidated, downloadStageExcel, downloadStandardAl, downloadVcfExcel } from "../api";
-import { Alert, ClientChip, SampleTypeLabel, sampleTypeCell, GenderChip, Icon, Spinner, formatDateTime } from "./ui";
+import { Alert, ClientChip, SampleTypeLabel, sampleTypeCell, sampleTypes, GenderChip, Icon, Spinner, formatDateTime } from "./ui";
 import { TestTag } from "./SamplePreview";
 import { BuildNavContext } from "../buildNav";
 import { useFileDrop } from "../dropFiles";
@@ -1032,7 +1032,7 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
   const ctl = useStage(state, setState, runNumber, "sample_info");
   const [edits, setEdits] = useState({});
   const [manual, setManual] = useState(false);
-  const [typeFilter, setTypeFilter] = useState([]); // selected tags: "af" | "cvs" | "pb" | "poc" (empty = all)
+  const [typeFilter, setTypeFilter] = useState([]); // selected tags: "af" | "afcc" | "cvs" | "pb" | "poc" (empty = all)
   const [testFilter, setTestFilter] = useState([]); // selected Test values (empty = all)
   // "Missing details" filter: the samples that were incomplete when it was switched on. Kept as a
   // snapshot so a row doesn't vanish mid-typing the moment its last value is filled in.
@@ -1066,6 +1066,17 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
   const [editing, setEditing] = useState(false);
   const canEdit = state.editable;
   const locked = !canEdit || !editing;
+  // Pending / Cancelled samples: out of every later stage until restored, and listed on the dashboard.
+  const [holding, setHolding] = useState(false);
+  const held = (state.removed_samples || []).filter((s) => s.kind);
+  const hold = (ids, reason, kind) => ctl.run("hold", async () => {
+    setState(await api.consolidated.removeSamples(runNumber, ids, reason, kind));
+    setHolding(false);
+  });
+  const unhold = (s) => {
+    if (!window.confirm(`Put ${s.sample_id} back into the run?\n\nFinished stages are re-opened so they are checked again with this sample.`)) return;
+    ctl.run("hold", async () => setState(await api.consolidated.restoreSamples(runNumber, [s.sample_id])));
+  };
   // Stage 1 shows only these Sample-Info columns (the rest are filled in later stages / by the backend).
   const SHOWN_FIELDS = ["gen_id", "test", "client", "gender_trf"];
   const fields = state.sample_info_fields.filter((f) => SHOWN_FIELDS.includes(f.key));
@@ -1093,19 +1104,18 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
     });
   };
 
-  // Overview: total samples, count per Test value, and POC / AF / CVS / PB counts (from sample name / Anderson ID).
+  // Overview: total samples, count per Test value, and AF / AFCC / CVS / POC / PB counts (from sample name / Anderson ID).
   const testCounts = {};
   state.samples.forEach((s) => {
     const t = String(val(s.sample_id, "test") ?? "").trim();
     if (t) testCounts[t] = (testCounts[t] || 0) + 1;
   });
-  const hasTag = (s, tag) =>
-    new RegExp(`(^|[^a-z])${tag}([^a-z]|$)`, "i").test(`${s.sample_name ?? ""} ${s.anderson_id ?? ""}`);
-  // PB = every sample that isn't tagged POC / AF / CVS.
-  const typeCount = (tag) => state.samples.filter((s) =>
-    tag === "pb" ? !["poc", "af", "cvs"].some((t) => hasTag(s, t)) : hasTag(s, tag)).length;
+  const matchesType = (s, tag) => {
+    const types = sampleTypes(s.sample_name, s.anderson_id);
+    return tag === "pb" ? !types.length : types.includes(tag.toUpperCase());
+  };
+  const typeCount = (tag) => state.samples.filter((s) => matchesType(s, tag)).length;
   const total = state.samples.length;
-  const matchesType = (s, tag) => tag === "pb" ? !["poc", "af", "cvs"].some((t) => hasTag(s, t)) : hasTag(s, tag);
   const testList = Object.entries(testCounts).sort((a, b) => b[1] - a[1]);
   // A test filter left over from a test that no longer exists (e.g. after editing) is ignored.
   const testsOn = testFilter.filter((t) => testCounts[t]);
@@ -1121,9 +1131,9 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
   };
   const genOf = (s) => val(s.sample_id, "gen_id");
   const genTally = tally(genOf), andTally = tally((s) => s.anderson_id);
-  // A sample-type ending (…_6940AF for an AF sample; also CVS / POC / PB) is part of the lab's
+  // A sample-type ending (…_6940AF for an AF sample; also AFCC / CVS / POC / PB) is part of the lab's
   // naming, not a different format, so it is left out of the comparison. So is a re-sequence "A" (…_7044_A).
-  const shapeOf = (v) => txt(v).toLowerCase().replace(/(?:[-_ ]a|(?<=\d)a)+$/, "").replace(/[-_ ]?(af|cvs|poc|pb)$/, "").replace(/\d+/g, "#");
+  const shapeOf = (v) => txt(v).toLowerCase().replace(/(?:[-_ ]a|(?<=\d)a)+$/, "").replace(/[-_ ]?(afcc|af|cvs|poc|pb)$/, "").replace(/\d+/g, "#");
   const shapes = tally((s) => shapeOf(genOf(s)));
   const filledGen = state.samples.filter((s) => txt(genOf(s))).length;
   const [usual, usualN] = [...shapes.entries()].sort((a, b) => b[1] - a[1])[0] || [];
@@ -1182,6 +1192,7 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
   const { shownCols, thRefs, isFrozen, toggleFreeze, frozenStyle, frozenEdge } = useFrozenColumns(columns);
   const TYPE_TILES = [
     { tag: "af", label: "AF", bar: "bg-amber-500", text: "text-amber-700", bg: "bg-amber-50 border-amber-100" },
+    { tag: "afcc", label: "AFCC", bar: "bg-rose-500", text: "text-rose-700", bg: "bg-rose-50 border-rose-100" },
     { tag: "cvs", label: "CVS", bar: "bg-violet-500", text: "text-violet-700", bg: "bg-violet-50 border-violet-100" },
     { tag: "pb", label: "PB", bar: "bg-sky-500", text: "text-sky-700", bg: "bg-sky-50 border-sky-100" },
     { tag: "poc", label: "POC", bar: "bg-emerald-500", text: "text-emerald-700", bg: "bg-emerald-50 border-emerald-100" },
@@ -1214,6 +1225,9 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
               { id: "type", label: "Sample type", options: TYPE_TILES.map((t) => ({ ...t, count: typeCount(t.tag) })), value: typeFilter, onChange: setTypeFilter },
               { id: "test", label: "Test", options: testList.map(([t, n]) => ({ tag: t, label: t, count: n })), value: testsOn, onChange: setTestFilter },
             ]} />
+            <button type="button" className="btn-ghost bg-white text-xs py-1 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={!canEdit || !!ctl.busy} title={canEdit ? "Mark samples Pending or Cancelled" : "Locked: use Edit & re-submit first"}
+              onClick={() => setHolding(true)}>Pending / Cancel</button>
             {canEdit && <EditToggle editing={editing} onToggle={() => setEditing((v) => !v)} />}
             {canEdit && !editing && (
               <>
@@ -1229,6 +1243,23 @@ function SampleInfoStage({ state, setState, runNumber, continueRef }) {
               </>
             )}
           </Summary>
+          {held.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
+              <p className="font-semibold text-amber-800">Pending / Cancelled ({held.length}): left out of the next stages</p>
+              <ul className="mt-1 divide-y divide-amber-100">
+                {held.map((s) => (
+                  <li key={s.sample_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1">
+                    <span className="rounded-full bg-white px-2 py-px font-bold capitalize text-amber-800 ring-1 ring-amber-200">{s.kind}</span>
+                    <span className="font-mono">{s.sample_id}</span>
+                    <span>{s.sample_name}</span>
+                    {s.reason && <span className="text-slate-600">{s.reason}</span>}
+                    {canEdit && <button type="button" className="ml-auto font-semibold text-brand-700 hover:underline" disabled={!!ctl.busy} onClick={() => unhold(s)}>Restore</button>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {holding && <HoldDialog samples={state.samples} busy={!!ctl.busy} onClose={() => setHolding(false)} onSave={hold} />}
           <FullTable tools={canEdit && <EditToggle editing={editing} onToggle={() => setEditing((v) => !v)} />}>
           <div className="table-scroll border border-slate-200 rounded-lg overflow-auto max-h-[calc(100vh-22rem)] min-h-[16rem]">
             <table className="w-full text-sm">
@@ -1300,12 +1331,10 @@ const HTML_STATUS = {
   unmatched: ["No sample match", "bg-red-100 text-red-800"],
   superseded: ["Replaced", "bg-slate-100 text-slate-600"],
 };
-const ANALYSIS_BLURB = { exome: "Exome fastp reports", genome: "Whole-genome reports", mito: "Mitochondrial reports" };
-
-/** Fastp from HTML reports: upload in as many batches as needed, pick the analysis type, run its script. */
+/** Fastp from HTML reports: upload in as many batches as needed; each batch is processed as soon as it arrives. */
 function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
   const [progress, setProgress] = useState(null); // null | 0..1
-  const html = state.fastp_html || { analyses: [], files: [] };
+  const html = state.fastp_html || { files: [] };
   const files = html.files;
   const waiting = files.filter((f) => ["uploaded", "error", "unmatched"].includes(f.status));
   const processed = files.filter((f) => f.status === "processed").length;
@@ -1319,18 +1348,10 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
   useEffect(() => { setOpen(needsWork); }, [needsWork]);
   const addInput = useRef(null);
 
-  const upload = (list) => ctl.run("html-upload", async () => {
-    setProgress(0);
-    try {
-      const r = await api.consolidated.uploadFastpHtml(runNumber, list, setProgress);
-      setState(r.state);
-      ctl.setNotes([`${r.added} new, ${r.replaced} replaced.`, ...r.notes]);
-    } finally { setProgress(null); }
-  });
-  const analyse = (analysis) => ctl.run("html-process", async () => {
-    const r = await api.consolidated.processFastpHtml(runNumber, analysis);
+  const process = async (before = []) => {
+    const r = await api.consolidated.processFastpHtml(runNumber);
     setState(r.state);
-    const notes = [`${r.processed} report${r.processed === 1 ? "" : "s"} processed${r.failed ? `, ${r.failed} need attention` : ""}.`];
+    const notes = [...before, `${r.processed} report${r.processed === 1 ? "" : "s"} processed${r.failed ? `, ${r.failed} need attention` : ""}.`];
     const left = r.state.fastp.filter((x) => !ready(x)).length;
     // Samples still waiting already show in the "x of y samples have all fastp values" count above.
     if (left === 0) {
@@ -1341,14 +1362,27 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
       }
     }
     ctl.setNotes(notes);
+  };
+  const upload = (list) => ctl.run("html-upload", async () => {
+    setProgress(0);
+    try {
+      const r = await api.consolidated.uploadFastpHtml(runNumber, list, setProgress);
+      setState(r.state);
+      setProgress(null);
+      const notes = [`${r.added} new, ${r.replaced} replaced.`, ...r.notes];
+      ctl.setNotes(notes); // kept if processing cannot start (no Gen_IDs yet)
+      if (r.added + r.replaced) await process(notes);
+    } finally { setProgress(null); }
   });
+  // For files still waiting: uploaded before the Gen_IDs were filled in, or not matched then.
+  const retry = () => ctl.run("html-process", () => process());
 
   if (!canEdit && files.length === 0) return null;
   return (
     <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
       {/* the whole line opens / closes the panel (its buttons do their own thing) */}
       <div role={files.length ? "button" : undefined} tabIndex={files.length ? 0 : undefined} aria-expanded={files.length ? open : undefined}
-        title={files.length ? (open ? "Hide the HTML panel" : "Show the HTML panel: upload area, analysis type and file list") : undefined}
+        title={files.length ? (open ? "Hide the HTML panel" : "Show the HTML panel: upload area and file list") : undefined}
         onClick={() => files.length && setOpen((o) => !o)}
         onKeyDown={(e) => { if (files.length && (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); setOpen((o) => !o); } }}
         className={`flex flex-wrap items-center justify-between gap-3 px-4 ${open ? "py-3" : "py-2"} bg-gradient-to-r from-slate-50 to-white ${files.length ? "cursor-pointer hover:from-brand-50/60" : ""}`}>
@@ -1357,7 +1391,7 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
           <span className="leading-tight">
             <span className="block text-sm font-semibold text-slate-800">{files.length && !needsWork ? "fastp HTML reports" : "Build from fastp HTML reports"}</span>
             <span className="block text-xs text-slate-500">
-              {!files.length ? "Upload the HTML reports, then choose the analysis type"
+              {!files.length ? "Upload the HTML reports; they are processed automatically"
                 : needsWork ? `${files.length} file${files.length === 1 ? "" : "s"} uploaded · ${processed} processed · ${waiting.length} waiting`
                 : <>{files.length} uploaded · <span className="font-semibold text-emerald-700">{processed} processed ✓</span></>}
             </span>
@@ -1404,37 +1438,11 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
 
           {files.length > 0 && (
             <>
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Analysis type</p>
-                <div className="grid gap-3 sm:grid-cols-3">
-                  {html.analyses.map((a) => {
-                    const on = a.available;
-                    return (
-                      <button key={a.id} type="button" disabled={!on || !canEdit || busy || waiting.length === 0}
-                        title={!on ? "Coming soon" : waiting.length === 0 ? "No files waiting — upload more HTML files" : `Run the ${a.label} script on ${waiting.length} file(s)`}
-                        onClick={() => analyse(a.id)}
-                        className={`relative text-left rounded-xl border-2 px-4 py-4 transition ${on
-                          ? "border-brand-600 bg-gradient-to-br from-brand-50 to-white shadow-sm hover:shadow-md disabled:opacity-70 disabled:hover:shadow-sm"
-                          : "border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed"}`}>
-                        <span className="flex items-center gap-2">
-                          <span className={`grid h-9 w-9 place-items-center rounded-lg ${on ? "bg-brand-600 text-white" : "bg-slate-200 text-slate-400"}`}>
-                            {ctl.busy === "html-process" && on ? <Spinner /> : <Icon name="dna" size={18} />}
-                          </span>
-                          <span className={`text-base font-bold ${on ? "text-slate-900" : "text-slate-400"}`}>{a.label}</span>
-                        </span>
-                        <span className="mt-2 block text-xs">{ANALYSIS_BLURB[a.id]}</span>
-                        {on ? (
-                          <span className="mt-2 inline-block rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-semibold text-white">
-                            {waiting.length ? `Run on ${waiting.length} waiting file${waiting.length === 1 ? "" : "s"}` : "Up to date"}
-                          </span>
-                        ) : (
-                          <span className="mt-2 inline-block rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-500">Coming Soon</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {canEdit && waiting.length > 0 && (
+                <button type="button" className="btn-primary !py-1.5 !px-3 text-xs" disabled={busy} onClick={retry}>
+                  {busy ? <Spinner /> : <Icon name="refresh" size={13} />} Process {waiting.length} waiting file{waiting.length === 1 ? "" : "s"}
+                </button>
+              )}
 
               {/* completed samples already show in the "x of y have all fastp values" count; list only what's missing */}
               {pending.length > 0 && (
@@ -1447,7 +1455,7 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
               <div className="border border-slate-200 rounded-lg overflow-auto max-h-64">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                    <tr><th className={TH}>File</th><th className={TH}>Sample</th><th className={TH}>Status</th></tr>
+                    <tr><th className={TH}>File</th><th className={TH}>Sample</th><th className={TH}>Data type</th><th className={TH}>Status</th></tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {files.map((f) => {
@@ -1456,6 +1464,7 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
                         <tr key={f.name}>
                           <td className={`${TD} font-mono text-xs`}>{f.name}</td>
                           <td className={`${TD} font-mono text-xs`}>{f.sample_id || "—"}</td>
+                          <td className={`${TD} text-xs`}>{f.type || "—"}</td>
                           <td className={TD}>
                             <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{label}</span>
                             {f.message && <span className="ml-2 text-xs text-slate-500">{f.message}</span>}
@@ -2710,7 +2719,7 @@ function HsStage({ state, setState, runNumber, continueRef }) {
 
 const HS_SHOWN = [
   "MEAN_TARGET_COVERAGE", "PCT_TARGET_BASES_20X", "PCT_TARGET_BASES_30X", "PCT_TARGET_BASES_50X", "PCT_TARGET_BASES_100X",
-  "PCT_TARGET_BASES_1X", "PCT_TARGET_BASES_0X", "PCT_PF_UQ_READS_ALIGNED", "PCT_EXC_MAPQ", "PCT_EXC_BASEQ",
+  "PCT_TARGET_BASES_1X", "PCT_PF_UQ_READS_ALIGNED", "PCT_EXC_MAPQ", "PCT_EXC_BASEQ",
   "PCT_EXC_DUPE", "PCT_OFF_BAIT", "PCT_SELECTED_BASES", "FOLD_ENRICHMENT",
 ];
 const HS_CALC = "PCT_TARGET_BASES_0X"; // = 100 - 1X*100, calculated
@@ -2739,10 +2748,6 @@ function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPi
   const meanOf = (l) => (qcr?.configured && !qcr.ruleBased ? qcr.mean(l) : null);
   const rulesOf = (l) => (qcr?.ruleBased ? (qcr.rules?.config?.rules || []).filter((r) => r.enabled && r.metric === l) : []);
   const val = (sid, l) => (edits[sid]?.[l] !== undefined ? edits[sid][l] : state.hs_values[sid]?.[l] ?? "");
-  const calc0x = (sid) => {
-    const n = parseFloat(val(sid, "PCT_TARGET_BASES_1X"));
-    return Number.isFinite(n) ? +(100 - n * 100).toFixed(6) : "";
-  };
   const note = (sid, f) => (notes[sid]?.[f] !== undefined ? notes[sid][f] : state.hs_notes?.[sid]?.[f] ?? "");
   const dirty = Object.keys(edits).length > 0 || Object.keys(notes).length > 0;
   const set = (sid, l, v) => setEdits((x) => ({ ...x, [sid]: { ...x[sid], [l]: v } }));
@@ -2803,16 +2808,15 @@ function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPi
     ),
   });
   const metricCell = (h, l) => {
-    const isCalc = l === HS_CALC;
-    const v = isCalc ? calc0x(h.sample_id) : val(h.sample_id, l);
+    const v = val(h.sample_id, l);
     const empty = String(v).trim() === "";
     const bad = qcCulprits(h.qc, qcr?.rules)[l];
     return {
-      cls: `p-0 ${bad === "fail" ? "bg-rose-50 text-rose-700" : bad ? QC_HL_MISSING : isCalc ? "bg-slate-100" : ""}`,
+      cls: `p-0 ${bad === "fail" ? "bg-rose-50 text-rose-700" : bad ? QC_HL_MISSING : ""}`,
       body: (
         <input
-          className={`w-full min-w-[7.5rem] bg-transparent px-2 py-1 font-mono text-xs outline-none focus:bg-white focus:ring-2 focus:ring-inset focus:ring-brand-500 ${bad === "fail" ? "font-semibold text-rose-700 disabled:text-rose-700" : "disabled:text-slate-700"} ${empty && !isCalc && !readOnly ? "bg-red-50/60" : ""}`}
-          inputMode="decimal" disabled={readOnly || isCalc} value={v}
+          className={`w-full min-w-[7.5rem] bg-transparent px-2 py-1 font-mono text-xs outline-none focus:bg-white focus:ring-2 focus:ring-inset focus:ring-brand-500 ${bad === "fail" ? "font-semibold text-rose-700 disabled:text-rose-700" : "disabled:text-slate-700"} ${empty && !readOnly ? "bg-red-50/60" : ""}`}
+          inputMode="decimal" disabled={readOnly} value={v}
           onChange={(e) => set(h.sample_id, l, e.target.value)} />
       ),
     };
@@ -2827,6 +2831,11 @@ function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPi
     ) }) },
     { id: "gen", head: "Gen ID", sort: true, cell: (h) => ({ cls: "px-2 py-1 font-mono text-slate-500 whitespace-nowrap", body: <>{genIds[h.sample_id] || "—"}<ReSeqTag gen={genIds[h.sample_id]} /></> }) },
     { id: "status", head: "Status", sort: !!qcr?.configured, cell: (h) => noteCell(h, "status") },
+    { id: "reason", head: "Reason", cell: (h) => {
+      // Only a failed sample has a reason; without criteria the Status is the one typed by hand.
+      const why = qcr?.configured ? h.qc?.reason : /fail/i.test(note(h.sample_id, "status")) ? "Marked Fail by hand" : "";
+      return { cls: "px-2 py-1 min-w-[14rem]", body: why ? <span className="block max-w-[22rem] text-xs text-rose-700 whitespace-normal break-words">{why}</span> : <span className="text-xs text-slate-300">—</span> };
+    } },
     ...cols.map((l) => ({ id: l, head: l, sort: true, rules: rulesOf(l), mean: meanOf(l), cell: (h) => metricCell(h, l) })),
     { id: "review", head: "Review", cell: reviewCell },
   ];
@@ -2842,9 +2851,7 @@ function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPi
     if (k === "sample") return h.sample_id;
     if (k === "gen") return genIds[h.sample_id] || null;
     if (k === "status") return h.qc ? STATUS_RANK[h.qc.key] ?? 1 : null;
-    const raw = k === HS_CALC ? (() => { const n = parseFloat(state.hs_values[h.sample_id]?.PCT_TARGET_BASES_1X); return Number.isFinite(n) ? 100 - n * 100 : null; })()
-      : state.hs_values[h.sample_id]?.[k];
-    const n = parseFloat(raw);
+    const n = parseFloat(state.hs_values[h.sample_id]?.[k]);
     return Number.isFinite(n) ? n : null;
   };
   const base = filter ? state.hs.filter(filter) : state.hs;
@@ -3101,6 +3108,49 @@ const VCF_FILE_STATUS = {
 };
 const fmtNum = (v) => (v == null ? "" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }));
 
+/** Tick one or more samples and mark them Pending or Cancelled, with an optional reason. */
+function HoldDialog({ samples, busy, onClose, onSave }) {
+  const [picked, setPicked] = useState([]);
+  const [reason, setReason] = useState("");
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const shown = samples.filter((s) => `${s.sample_id} ${s.sample_name ?? ""} ${s.anderson_id ?? ""}`.toLowerCase().includes(needle));
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/50" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Mark samples Pending or Cancelled"
+        className="flex max-h-[85vh] w-full max-w-2xl flex-col gap-3 rounded-2xl bg-white p-5 shadow-2xl">
+        <h3 className="text-base font-semibold text-slate-800">Mark samples Pending or Cancelled</h3>
+        <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Sample_ID, name or Anderson ID"
+          aria-label="Search samples" className="field bg-white" />
+        <ul className="min-h-[10rem] flex-1 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100 text-xs">
+          {shown.map((s) => (
+            <li key={s.sample_id}>
+              <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-slate-50">
+                <input type="checkbox" checked={picked.includes(s.sample_id)} onChange={() => toggle(s.sample_id)} />
+                <span className="font-mono">{s.sample_id}</span>
+                <span className="flex-1">{s.sample_name}</span>
+                <span className="font-mono text-slate-500">{s.anderson_id}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <input type="text" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)"
+          aria-label="Reason" className="field bg-white" />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <span className="mr-auto text-xs text-slate-500">{picked.length} selected</span>
+          <button type="button" className="btn-ghost text-xs" onClick={onClose}>Close</button>
+          <button type="button" className="rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
+            disabled={busy || !picked.length} onClick={() => onSave(picked, reason, "pending")}>Mark Pending</button>
+          <button type="button" className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40"
+            disabled={busy || !picked.length} onClick={() => onSave(picked, reason, "cancelled")}>Cancel sample</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /** VCF QC: one "<Gen_ID>_variant_summary_averages.txt" per sample; the Gen_ID in the file name picks the sample.
  *  Optional — never blocks progress. */
 function VcfQcStage({ state, setState, runNumber, continueRef }) {
@@ -3152,9 +3202,12 @@ function VcfQcStage({ state, setState, runNumber, continueRef }) {
   const vCols = [
     { id: "sample", head: "Sample_ID", sort: true, cls: () => "font-mono text-xs whitespace-nowrap", cell: (r) => r.sample_id },
     { id: "gen", head: "Gen_ID", sort: true, cls: () => "font-mono text-xs whitespace-nowrap", cell: (r) => <>{r.gen_id || "—"}<ReSeqTag gen={r.gen_id} /></> },
-    // No Status column until there is data to take the means of.
-    ...(qcr.configured ? [{ id: "status", head: "Status", sort: true, cls: () => "whitespace-nowrap",
-      cell: (r) => <QcChip qc={r.qc} rules={qcr.rules} sid={r.sample_id} onPick={editing && !locked ? qcr.pick : null} /> }] : []),
+    { id: "status", head: "Variant Table Status", sort: true, cls: () => "whitespace-nowrap",
+      cell: (r) => (qcr.configured ? <QcChip qc={r.qc} rules={qcr.rules} sid={r.sample_id} onPick={editing && !locked ? qcr.pick : null} />
+        : <span className="text-xs text-slate-400">{r.present ? "Not checked" : "—"}</span>) },
+    { id: "reason", head: "Reason", cell: (r) => (r.qc?.reason
+      ? <span className="block min-w-[16rem] max-w-[26rem] text-xs text-rose-700 whitespace-normal break-words">{r.qc.reason}</span>
+      : <span className="text-xs text-slate-300">—</span>) },
     ...(state.vcf_columns || []).map((c) => ({
       id: c.key, head: c.label, sort: true, right: true, rules: rulesOf(c.key), mean: qcr.configured && !qcr.ruleBased ? qcr.mean(c.key) : null,
       cls: (r, bad) => `text-right tabular-nums ${bad[c.key] === "fail" ? "bg-rose-50 font-semibold text-rose-700" : bad[c.key] ? QC_HL_MISSING : ""}`,
@@ -3468,14 +3521,14 @@ function StatusToggle({ value, onChange, label }) {
 
 const ROW_TONE = { PASS: "#10b981", FAIL: "#f43f5e", PENDING: "#f59e0b" };
 const FIELD_LABEL = { tat: "TAT", itdose_status: "ITDose", repeat_results: "Repeat Expansion", review: "Review",
-  collected_by: "Collected by", received: "Received", project_file_status: "Project file status" };
+  collected_by: "Checklist Given To", received: "Received By", project_file_status: "Project File Status", backup_status: "Backup Status" };
 const FIELD_HINT = { tat: "Enter TAT", itdose_status: "ITDose status", repeat_results: "Result", review: "Add a note…",
-  collected_by: "Name", received: "Received", project_file_status: "Select" };
+  collected_by: "Name", received: "Name", project_file_status: "Select", backup_status: "Select" };
 
 /** The Checklist sheet itself; while `editing`, its TAT, ITDose, Repeat Expansion and Review cells become inputs
  *  and Status an Auto / PASS / FAIL switch, with a Save bar that follows you down the page.
  *  `onDirty(bool)` reports unsaved changes so a parent can warn before leaving. */
-function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone, onDirty, headRows = 1, maxH = "52vh", postEdit = false, canEdit = false }) {
+function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone, onDirty, headRows = 1, maxH = "52vh", postEdit = false, canEdit = false, onOpenSample = null }) {
   const [edits, setEdits] = useState({}); // { sample_id: { tat?, review?, itdose_status?, repeat_results?, status? } }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -3489,7 +3542,8 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
   const colOf = (re) => head.findIndex((h) => re.test(String(h ?? "").trim()));
   const F = { tat: head.indexOf("TAT"), review: head.indexOf("Review"),
     itdose_status: colOf(/^itdose/i), repeat_results: colOf(/^repeat expansion/i),
-    collected_by: colOf(/^collected by$/i), received: colOf(/^received$/i), project_file_status: colOf(/^project file status$/i) };
+    collected_by: colOf(/^(collected by|checklist given to)$/i), received: colOf(/^(received|received by)$/i),
+    project_file_status: colOf(/^project file status$/i), backup_status: colOf(/^backup status$/i) };
   const EDIT_FIELDS = Object.keys(F).filter((k) => F[k] >= 0);
   const A = head.indexOf("Anderson_ID");
   const S = head.indexOf("Status");
@@ -3667,7 +3721,8 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
     };
     const fz = (c) => (isFrozen(c) ? `sticky z-[1] ${frozenEdge(c)}` : "");
     return (
-      <tr key={r} className="group/row">
+      <tr key={r} className={`group/row ${onOpenSample && sid && !editing ? "cursor-pointer" : ""}`} title={onOpenSample && sid && !editing ? "Open this sample's checklist" : undefined}
+        onClick={onOpenSample && sid && !editing ? (e) => { if (!e.target.closest("input,select,textarea,button,a")) onOpenSample(sid); } : undefined}>
         {order.map((c) => {
           const v = row[c];
           const f = sid && editing ? (EDIT_FIELDS.find((k) => F[k] === c) || null) : null;
@@ -3701,7 +3756,7 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
             return (
               <td key={c} style={lead(c)} className={`p-0 border-b border-slate-100 ${dirty ? "bg-amber-50" : bg} ${fz(c)}`}>
                 <div className="relative">
-                  {f === "project_file_status" ? (
+                  {f === "project_file_status" || f === "backup_status" ? (
                     <select data-nav={f} data-i={i} aria-label={`${FIELD_LABEL[f]} of ${row[A] ?? sid}`} value={valueOf(sid, f)}
                       onChange={(e) => setField(sid, f, e.target.value)}
                       className={`w-full min-w-[9rem] bg-transparent px-2 py-1.5 text-xs outline-none ring-1 ring-inset focus:bg-white focus:ring-2 focus:ring-brand-500 ${dirty ? "ring-amber-300" : "ring-slate-200"}`}>
@@ -3989,7 +4044,47 @@ function ChecklistStatus({ value, manual = false, className = "w-[15rem]" }) {
 }
 
 /** Checklist stage: the workbook's Checklist sheet, as it was previously only visible in Review & submit. */
-function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit = false, onDirty, actionsSlot = null }) {
+const WHICH_TITLE = { all: "the whole checklist", passed: "the passed samples", failed: "the failed samples" };
+
+/** Asks which file format to download: Excel, PDF or both. */
+function FormatDialog({ which, onPick, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const opts = [
+    ["excel", "Excel", "table", ["excel"], ".xlsx"],
+    ["pdf", "PDF", "file", ["pdf"], ".pdf"],
+    ["both", "Both", "download", ["excel", "pdf"], "Excel and PDF"],
+  ];
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Download format" className="bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden">
+        <header className="flex items-start gap-3 px-5 py-4 border-b border-slate-200">
+          <div className="flex-1 min-w-0">
+            <h2 className="text-base font-bold text-slate-900">Download as</h2>
+            <p className="text-sm text-slate-500">{`Choose the file format for ${WHICH_TITLE[which]}.`}</p>
+          </div>
+          <button className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100" onClick={onClose} aria-label="Close"><Icon name="x" size={18} /></button>
+        </header>
+        <div className="p-4 grid grid-cols-3 gap-3">
+          {opts.map(([id, label, icon, formats, hint]) => (
+            <button key={id} type="button" onClick={() => onPick(formats)} autoFocus={id === "excel"}
+              className="flex flex-col items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-4 hover:border-brand-500 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition">
+              <Icon name={icon} size={22} className="text-brand-700" />
+              <span className="text-sm font-bold text-slate-800">{label}</span>
+              <span className="text-[0.7rem] text-slate-400 text-center leading-tight">{hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit = false, onDirty, actionsSlot = null, onOpenSample = null }) {
   continueRef.current = async () => true;
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState(null);
@@ -4006,6 +4101,14 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
   // Downloads: the Checklist sheet on its own (the "checklist" stage download builds just that sheet),
   // or the whole consolidated workbook as it stands now.
   const [downloading, setDownloading] = useState(null);
+  const [pick, setPick] = useState(null); // all | passed | failed: which samples, while the file format is being asked
+  const downloadAs = async (which, formats) => {
+    setPick(null);
+    for (const f of formats) {
+      if (f === "excel") await download(which === "all" ? "sheet" : which);
+      else await download(`pdf-${which}`);
+    }
+  };
   const download = async (what) => {
     setDownloading(what); setError(null);
     try {
@@ -4023,25 +4126,34 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
     <>
       {state.all_complete && !editing && (
         <>
-          <button className="btn-ghost !py-1 !px-3 text-xs" disabled={!!downloading} onClick={() => download(postEdit && state.post_passed_only ? "passed" : "sheet")}
-            title={postEdit && state.post_passed_only ? "Download the samples that passed Build QC as Excel" : "Download the Checklist sheet as Excel"}>
-            {downloading === (postEdit && state.post_passed_only ? "passed" : "sheet") ? <Spinner /> : <Icon name="download" size={14} />} Download Excel
-          </button>
-          <button className="btn-ghost !py-1 !px-3 text-xs" disabled={!!downloading} onClick={() => download(`print-${postEdit && state.post_passed_only ? "passed" : "all"}`)}
-            title="Open the Checklist as a PDF to print">
-            {downloading?.startsWith("print-") ? <Spinner /> : <Icon name="printer" size={14} />} Print
-          </button>
-          <MoreMenu small items={postEdit ? [
-            { label: "Download passed samples", hint: "The samples that go on to Post-processing", icon: "download", onClick: () => download("passed") },
-            { label: "Download failed samples", hint: "With the failure reasons", icon: "circleX", onClick: () => download("failed") },
-            { label: "Download whole Checklist", hint: "Passed and failed samples", icon: "table", onClick: () => download("sheet") },
-            { label: "Download Checklist as PDF", hint: "Every sample, ready to print", icon: "download", onClick: () => download("pdf-all") },
-            { label: "Print failed samples", hint: "Failed samples with their reasons", icon: "printer", onClick: () => download("print-failed") },
-          ] : [
-            { label: "Download Checklist sheet", hint: "This table only, as Excel", icon: "download", onClick: () => download("sheet") },
-            { label: "Download Checklist as PDF", hint: "Ready to print", icon: "download", onClick: () => download("pdf-all") },
-            { label: "Download full consolidated Excel", hint: "Every sheet of the workbook, as it stands now", icon: "table", onClick: () => download("all") },
-          ]} />
+          {postEdit ? (
+            <>
+              <MoreMenu small label="Download" icon="download" items={[
+                { label: "Whole checklist", hint: "Passed and failed samples", icon: "table", onClick: () => setPick("all") },
+                { label: "Passed samples", hint: "The samples that go on to Post-processing", icon: "check", onClick: () => setPick("passed") },
+                { label: "Failed samples", hint: "With the failure reasons", icon: "circleX", onClick: () => setPick("failed") },
+              ]} />
+              <MoreMenu small label="Print" icon="printer" items={[
+                { label: "Whole checklist", icon: "printer", onClick: () => download("print-all") },
+                { label: "Passed samples", icon: "printer", onClick: () => download("print-passed") },
+                { label: "Failed samples", hint: "With their reasons", icon: "printer", onClick: () => download("print-failed") },
+              ]} />
+            </>
+          ) : (
+            <>
+              <button className="btn-ghost !py-1 !px-3 text-xs" disabled={!!downloading} onClick={() => download("sheet")} title="Download the Checklist sheet as Excel">
+                {downloading === "sheet" ? <Spinner /> : <Icon name="download" size={14} />} Download Excel
+              </button>
+              <button className="btn-ghost !py-1 !px-3 text-xs" disabled={!!downloading} onClick={() => download("print-all")} title="Open the Checklist as a PDF to print">
+                {downloading?.startsWith("print-") ? <Spinner /> : <Icon name="printer" size={14} />} Print
+              </button>
+              <MoreMenu small items={[
+                { label: "Download Checklist sheet", hint: "This table only, as Excel", icon: "download", onClick: () => download("sheet") },
+                { label: "Download Checklist as PDF", hint: "Ready to print", icon: "download", onClick: () => download("pdf-all") },
+                { label: "Download full consolidated Excel", hint: "Every sheet of the workbook, as it stands now", icon: "table", onClick: () => download("all") },
+              ]} />
+            </>
+          )}
         </>
       )}
       {(postEdit || state.editable) && state.all_complete && !editing && (
@@ -4062,6 +4174,7 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
           {actions}
         </div>
       )}
+      {pick && <FormatDialog which={pick} onPick={(formats) => downloadAs(pick, formats)} onClose={() => setPick(null)} />}
       {downloading === "all" && <p className="text-xs text-slate-500 flex items-center gap-2"><Spinner /> Building the full workbook…</p>}
       {error && <Alert kind="error" onDismiss={() => setError(null)}>{error}</Alert>}
       {!state.all_complete ? (
@@ -4069,7 +4182,7 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
       ) : !sheet && !error ? <Spinner /> : sheet && (
         <>
           <ChecklistSheetView sheet={sheet} state={state} setState={setState} runNumber={runNumber} editing={editing} onDone={() => setEditing(false)}
-            onDirty={onDirty} postEdit={postEdit} canEdit={(postEdit || !!state.editable) && !!state.all_complete} maxH={postEdit ? "max(22rem, calc(100vh - 15rem))" : undefined} />
+            onDirty={onDirty} postEdit={postEdit} onOpenSample={onOpenSample} canEdit={(postEdit || !!state.editable) && !!state.all_complete} maxH={postEdit ? "max(22rem, calc(100vh - 15rem))" : undefined} />
           {!postEdit && <p className="text-xs text-slate-500">Checklist sheet of the generated workbook, built from the previous stages.</p>}
         </>
       )}
@@ -4079,7 +4192,7 @@ function ChecklistSheetStage({ state, setState, runNumber, continueRef, postEdit
 
 /** Just the builder's Checklist stage for one run, on its own (Post-processing → Checklist).
  *  Same data, view, edit and downloads as step 8 of Build QC info. */
-export function ChecklistOnly({ runNumber, onDirty, actionsSlot }) {
+export function ChecklistOnly({ runNumber, onDirty, actionsSlot, onOpenSample }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
   const continueRef = useRef(null);
@@ -4090,7 +4203,7 @@ export function ChecklistOnly({ runNumber, onDirty, actionsSlot }) {
   }, [runNumber]);
   if (error) return <Alert kind="error">{error}</Alert>;
   if (!state) return <div className="py-10 flex justify-center"><Spinner /></div>;
-  return <ChecklistSheetStage state={state} setState={setState} runNumber={runNumber} continueRef={continueRef} postEdit onDirty={onDirty} actionsSlot={actionsSlot} />;
+  return <ChecklistSheetStage state={state} setState={setState} runNumber={runNumber} continueRef={continueRef} postEdit onDirty={onDirty} actionsSlot={actionsSlot} onOpenSample={onOpenSample} />;
 }
 
 /* ------------------------------------------------------------- Review / submit */

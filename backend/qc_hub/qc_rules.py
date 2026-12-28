@@ -68,6 +68,35 @@ def _passes(v: float, r: dict) -> bool:
     return inside if op == "between" else not inside
 
 
+_REASON_WORDS = {"gt": "above", "gte": "at least", "lt": "below", "lte": "at most", "eq": "equal to", "neq": "not"}
+BY_HAND = "Marked Fail by hand"
+
+
+def fail_reason(config: dict, values: dict | None, res: dict, labels: dict | None = None) -> str:
+    """Why a Fail sample failed: each failed metric, its value and what was required. A Fail that the
+    rules themselves would not give was set by hand."""
+    if res.get("auto") != "fail":
+        return BY_HAND
+    mean = config.get("mode") == "mean"
+    rules = {} if mean else {r["id"]: r for r in config["rules"]}
+    out = []
+    for key, verdict in res["details"].items():
+        if verdict != "fail":
+            continue
+        r = None if mean else rules[key]
+        metric = key if mean else r["metric"]
+        if mean:
+            need = f"at least the run mean {round(config['means'][key], 2):.10g}"
+        elif r.get("ref") == "mean":
+            need = f"{_REASON_WORDS[r['op']]} the run mean {round((config.get('means') or {})[metric], 2):.10g}"
+        elif r["op"] in _REASON_WORDS:
+            need = f"{_REASON_WORDS[r['op']]} {r['value']:.10g}"
+        else:
+            need = f"{'between' if r['op'] == 'between' else 'outside'} {r['value']:.10g} and {r['value2']:.10g}"
+        out.append(f"{(labels or {}).get(metric, metric)} {(values or {}).get(metric)} (required: {need})")
+    return "; ".join(out)
+
+
 def validate_and_build(stage: str, submitted: dict) -> tuple[dict | None, list[str]]:
     if stage not in STAGES:
         return None, [f"'{stage}' has no QC rule configuration"]

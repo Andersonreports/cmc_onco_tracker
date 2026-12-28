@@ -47,12 +47,8 @@ DEFAULT_LIMIT = 60
 
 
 def specimen_type(*texts) -> str:
-    """AF / CVS / POC when the sample name or ID says so (same rule as the app's sample-type chip), else PB."""
-    s = " ".join(str(t or "") for t in texts)
-    for t in ("AF", "CVS", "POC"):
-        if re.search(rf"(^|[^a-z]){t}([^a-z]|$)", s, re.IGNORECASE):
-            return t
-    return "PB"
+    """The first tag of the app's sample-type rule: AFCC, AF, CVS, POC or PB."""
+    return C.sample_type(*texts).split(", ")[0]
 
 
 def family_type(tat_row: dict) -> str:
@@ -128,6 +124,7 @@ def form_values(run_no: str, s: dict, data: dict, tat_row: dict, tracker: dict, 
         out[k] = tracker.get(k) or ""
     out["project_gender"] = gender_word(tracker.get("project_gender"))
     out["family"] = family_type(tat_row)
+    out["gene_panel"] = ""  # nothing in the QC data says so: picked on the form
     return out
 
 
@@ -147,7 +144,7 @@ AUTO_FIELDS = [
     ("gender_igv", "Sample gender - IGV", "Sample QC"), ("repeat", "Repeat Expansion", "Sample QC"),
     ("variants", "Number of Variants", "Sample QC"), ("on_target", "On-target variants", "Sample QC"),
     ("mean_dp", "Mean Depth of On-target variants", "Sample QC"), ("md5_vcf", "VCF and BAM md5sum Status", "Sample QC"),
-    ("family", "Single / Couple / Trio", "Reporting"),
+    ("family", "Single / Couple / Trio", "Reporting"), ("gene_panel", "Gene panel and Gene link", "Reporting"),
 ]
 
 # Fields of the form that are not tracker fields: an edit made in the Checklist automation preview is kept per
@@ -156,6 +153,7 @@ OVERRIDE_KEYS = [k for k, _, _ in AUTO_FIELDS if k not in ALL_KEYS]
 STATUS_FORM_KEYS = ("md5_raw", "md5_vcf")  # PASS / FAIL
 FAMILY_CHOICES = ("Single", "Couple", "Trio")
 GENDER_FORM_KEYS = ("gender_trf", "gender_igv")  # drawn as Male / Female boxes
+YES_NO_FORM_KEYS = ("gene_panel",)  # drawn as Yes / No boxes
 
 
 # --------------------------------------------------------------------------- the PDF
@@ -193,8 +191,20 @@ class _Form(FPDF):
         while sz > 5.5 and self.get_string_width(text) > w - 5:
             sz -= 0.5
             self.set_font("Times", style, sz)
-        self.set_xy(x + 2.5, y + (h - sz * 1.2) / 2)
-        self.cell(w - 5, sz * 1.2, text, align=align)
+        if self.get_string_width(text) <= w - 5:
+            self.set_xy(x + 2.5, y + (h - sz * 1.2) / 2)
+            self.cell(w - 5, sz * 1.2, text, align=align)
+            return
+        # too long for one line: wrap inside the box, never into the next one
+        sz = 6.5
+        while True:
+            self.set_font("Times", style, sz)
+            lines = self.multi_cell(w - 5, sz * 1.05, text, align=align, dry_run=True, output="LINES")
+            if len(lines) * sz * 1.05 <= h or sz <= 3.5:
+                break
+            sz -= 0.5
+        self.set_xy(x + 2.5, y + max((h - len(lines) * sz * 1.05) / 2, 0))
+        self.multi_cell(w - 5, sz * 1.05, text, align=align)
 
     def wrapped(self, x, y, w, h, text, bold=False, size=8.5, align="C", border=True):
         """Multi-line text centred vertically in a box."""
@@ -214,23 +224,48 @@ class _Form(FPDF):
             self.line(x + size * 0.42, y + size - 1.4, x + size - 1, y + 1)
             self.set_line_width(0.6)
 
-    def gender_box(self, x, y, h, value):
+    def choice_boxes(self, x, y, h, value, words=("Male", "Female")):
         self.set_font("Times", "", 8.5)
-        for i, (word, off) in enumerate((("Male", 18), ("Female", 66))):
+        for word, off in zip(words, (18, 66)):
             self.check(x + off - 12, y + (h - 7.5) / 2, value == word)
             self.set_xy(x + off, y + (h - 10) / 2)
             self.cell(34, 10, word)
 
     def sample_header(self, f: dict):  # not `header`: FPDF calls that hook itself on every add_page
-        for col_x, col_w, a, b in ((L, 270, "Anderson Id:", "Patient Name:"), (300, 165, "Client :", "Test:"), (470, 115, "Run-", "TAT:")):
-            key_a, key_b = {"Anderson Id:": ("anderson_id", "patient"), "Client :": ("client", "test"), "Run-": ("run_no", "tat")}[a]
-            for row, label, key in ((0, a, key_a), (1, b, key_b)):
-                y = 26 + row * 13
-                self.set_font("Times", "B", 9)
+        columns = ((L, 264 - L - 4, ("Anderson Id:", "anderson_id"), ("Patient Name:", "patient")),
+                   (264, 198, ("Client :", "client"), ("Test:", "test")),
+                   (462, 136, ("Run-", "run_no"), ("TAT:", "tat")))
+        # Labels and values share one size. A long value wraps; only if the wrapped rows would run
+        # out of room above the table does the whole header step down a size.
+        size = 9.0
+        while True:
+            line_h, rows = size * 1.12, []
+            for row in (0, 1):
+                cells = []
+                for col_x, col_w, *pairs in columns:
+                    label, key = pairs[row]
+                    self.set_font("Times", "B", size)
+                    lw = self.get_string_width(label) + 3
+                    value = _t(f.get(key, ""))
+                    self.set_font("Times", "", size)
+                    lines = self.multi_cell(col_w - lw - 3, line_h, value, align="L", dry_run=True, output="LINES") if value else [""]
+                    cells.append((col_x, col_w, label, lw, value, len(lines)))
+                rows.append((max(c[-1] for c in cells) * line_h, cells))
+            total = sum(height for height, _ in rows) + 3
+            if total <= 44 or size <= 6:
+                break
+            size -= 0.5
+        y = min(26.0, 53 - total)
+        for height, cells in rows:
+            for col_x, col_w, label, lw, value, _ in cells:
+                self.set_font("Times", "B", size)
                 self.set_xy(col_x, y)
-                lw = self.get_string_width(label) + 3
-                self.cell(lw, 11, label)
-                self.box(col_x + lw, y - 0.5, col_w - lw - 3, 11, f.get(key, ""), size=8, border=False)
+                self.cell(lw, line_h, label)
+                self.set_font("Times", "", size)
+                self.set_xy(col_x + lw, y)
+                if value:
+                    self.multi_cell(col_w - lw - 3, line_h, value, align="L")
+            y += height + 3
 
 
 def _page1(pdf: _Form, f: dict):
@@ -250,9 +285,9 @@ def _page1(pdf: _Form, f: dict):
         y += h
         return y - h
 
-    def gender(label, value):
+    def gender(label, value):  # both options; the chosen one is ticked
         yy = row(label)
-        pdf.gender_box(X_VAL, yy, ROW, value)
+        pdf.choice_boxes(X_VAL, yy, ROW, value)
 
     def group(name, y0, y1, size=9):
         pdf.wrapped(X_GRP, y0, X_LAB - X_GRP, y1 - y0, name, bold=True, size=size)
@@ -321,11 +356,7 @@ def _page1(pdf: _Form, f: dict):
     pdf.set_font("Times", "B", 8)
     pdf.wrapped(X_LAB, yy, X_VAL - X_LAB, ROW * 2, "Report Prepared by-\nSingle/Couple/Trio/AF", bold=True, size=8, align="L")
     yy = row("Gene panel and Gene link")
-    pdf.set_font("Times", "", 8.5)
-    pdf.set_xy(X_VAL + 6, yy + 2.5)
-    pdf.cell(60, 10, "Yes")
-    pdf.set_xy(X_VAL + 70, yy + 2.5)
-    pdf.cell(30, 10, "No")
+    pdf.choice_boxes(X_VAL, yy, ROW, f["gene_panel"], ("Yes", "No"))
     row("Report Rework and Verified by", f["rework_by"])
     row("ITDose Report Upload / Approved by", f["itdose_by"])
     group("Reporting", g0, y, size=8)

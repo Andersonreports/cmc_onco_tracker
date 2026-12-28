@@ -5,6 +5,7 @@ const ICON_PATHS = {
   table: "M3 5h18v14H3z M3 10h18 M3 15h18 M9 5v14 M15 5v14",
   expand: "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
   shrink: "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5",
+  shrink: "M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5",
   x: "M6 6l12 12M18 6L6 18",
   upload: "M12 16V4M7 9l5-5 5 5M5 20h14",
   download: "M12 4v12M7 11l5 5 5-5M5 20h14",
@@ -51,6 +52,7 @@ const ICON_PATHS = {
   chevronDown: "M6 9l6 6 6-6",
   notepadPen: "M6 2.5h9l4 4v15h-13z M15 2.5v4h4 M8.5 12h5.5 M14 17.2l4.3-4.3 1.6 1.6-4.3 4.3-2.1.5z",
   listChecks: "M3 6l1.5 1.5L7 5 M3 12l1.5 1.5L7 11 M3 18l1.5 1.5L7 17 M10.5 6H21 M10.5 12H21 M10.5 18H21",
+  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
 };
 
 export function Icon({ name, size = 18, className = "", strokeWidth = 1.8 }) {
@@ -227,21 +229,23 @@ export function ClientChip({ value, className = "" }) {
   );
 }
 
-// Sample type from the sample name / Anderson ID: AF, CVS or POC. Anything else is PB, which gets no badge or colour.
+// Sample type from the sample name / Anderson ID: AFCC (at the end of the name), AF, CVS or POC. Anything else is PB, which gets no badge or colour.
 const TYPE_TONES = {
   AF: "bg-amber-50 text-amber-700 border-amber-200",
+  AFCC: "bg-rose-50 text-rose-700 border-rose-200",
   CVS: "bg-violet-50 text-violet-700 border-violet-200",
   POC: "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
-const TYPE_CELL = { AF: "bg-amber-50", CVS: "bg-violet-50", POC: "bg-emerald-50" };
+const TYPE_CELL = { AFCC: "bg-rose-50", AF: "bg-amber-50", CVS: "bg-violet-50", POC: "bg-emerald-50" };
 export function sampleTypes(...texts) {
+  if (/(^|[^a-z])afcc[\s)\]]*$/i.test(texts[0] ?? "")) return ["AFCC"];
   const s = texts.map((t) => t ?? "").join(" ");
   return ["AF", "CVS", "POC"].filter((t) => new RegExp(`(^|[^a-z])${t}([^a-z]|$)`, "i").test(s));
 }
 /** Background class for the sample-name cell ("" for PB / unknown). */
 export const sampleTypeCell = (name, id) => TYPE_CELL[sampleTypes(name, id)[0]] || "";
 
-/** The sample's type for a table column: its AF / CVS / POC badge(s), or a plain PB. */
+/** The sample's type for a table column: its AFCC / AF / CVS / POC badge(s), or a plain PB. */
 export function SampleTypeLabel({ name, id }) {
   const types = sampleTypes(name, id);
   if (!types.length) return <span className="text-xs font-bold text-slate-500">PB</span>;

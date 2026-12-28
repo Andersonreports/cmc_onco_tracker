@@ -144,11 +144,20 @@ def parse(data: bytes, filename: str, wanted_ids: set[str]) -> dict:
     }
 
 
+def own_run_label(label: Optional[str], run_number: str) -> str:
+    """The run's label ('145A' of 'Run-145A'). The run number wins over the heading typed in the RAW Excel,
+    which is often left over from the previous run; the heading is only used when the number has no label."""
+    m = re.fullmatch(r"\s*run[-_ ]*([A-Za-z0-9]+)\s*", run_number or "", re.I)
+    if not m or (label or "").strip().lower() == m.group(1).lower():
+        return (label or run_number or "").strip()
+    return m.group(1)
+
+
 def default_run_no(platform: Optional[str], label: Optional[str], run_number: str) -> str:
     """'SURFSeq - RUN -143B', the Run_No of the TAT sheet, from the RAW Excel's platform and run label."""
     plat = (platform or "").strip()
     plat = {"surfseq": "SURFSeq"}.get(plat.lower(), plat)
-    lab = (label or run_number or "").strip()
+    lab = own_run_label(label, run_number)
     return f"{plat} - RUN -{lab}" if plat else f"RUN -{lab}"
 
 

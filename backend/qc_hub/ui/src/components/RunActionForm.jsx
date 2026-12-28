@@ -66,8 +66,8 @@ function RunActionFormInner({ run, user, onDone, inlinePreview = false, compact 
   if (user.role === "primary_team" && uploadingConsolidated) {
     return <PrimaryExcelStep run={run} initialMode={initialMode} uploadForm={<ImportConsolidatedForm run={run} initialFile={initialFile} />} />;
   }
-  // Step 8-9: Primary Team either generates the PDF from the FastQC folders or uploads one.
-  if (user.role === "primary_team" && stage.id === "pdf_uploaded") {
+  // Step 8-9: Primary Team (or its Lead) either generates the PDF from the FastQC folders or uploads one.
+  if (["primary_team", "primary_head"].includes(user.role) && stage.id === "pdf_uploaded") {
     return <PdfStep run={run} stage={stage} onDone={onDone} />;
   }
   if (user.role === "primary_team" && stage.id === "drive_checked") {
@@ -81,7 +81,7 @@ const PDF_MODES = [
   { id: "upload", icon: "upload", title: "Upload PDF", hint: "A PDF you made yourself" },
 ];
 
-/** Step 8-9 for the Primary Team: one choice, then one form. */
+/** Step 8-9 for the Primary Team or its Lead: one choice, then one form. */
 function PdfStep({ run, stage, onDone }) {
   const hasPrevious = (run.history || []).some(
     (h) => h.stage_id === "pdf_uploaded" && (h.attachments || []).some((a) => /\.pdf$/i.test(a.filename)),

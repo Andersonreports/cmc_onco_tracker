@@ -87,6 +87,7 @@ app.include_router(runs.router)
 app.include_router(consolidated.router)
 app.include_router(consolidated.overview_router)
 app.include_router(checklist_tracker.router)
+app.include_router(checklist_tracker.overview_router)
 app.include_router(notifications.router)
 app.include_router(mail.router)
 app.include_router(preprocessing.router)
@@ -100,6 +101,9 @@ app.include_router(dashboard.router)
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "qc-hub"  # the built files
 
+# The built files keep the same names from build to build, so the browser must ask before reusing its copy.
+REVALIDATE = {"Cache-Control": "no-cache"}
+
 if FRONTEND_DIST.exists():
     @app.get("/{full_path:path}")
     def serve_frontend(full_path: str):
@@ -110,5 +114,5 @@ if FRONTEND_DIST.exists():
         # Serves the built files (index.html, the JS and CSS next to it). Only files inside dist.
         candidate = (FRONTEND_DIST / full_path).resolve()
         if full_path and candidate.is_file() and FRONTEND_DIST.resolve() in candidate.parents:
-            return FileResponse(candidate)
-        return FileResponse(FRONTEND_DIST / "index.html")
+            return FileResponse(candidate, headers=REVALIDATE)
+        return FileResponse(FRONTEND_DIST / "index.html", headers=REVALIDATE)
