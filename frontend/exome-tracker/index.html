@@ -2395,14 +2395,28 @@ function genIdSortKey(gid) {
   return m ? { num: parseInt(m[1], 10), suffix: m[2] || '' } : { num: -1, suffix: '' };
 }
 
-// "Newest/Oldest first" — despite the name, this sorts by run recency first
-// (run_number, the same field getStatus/the Run filter dropdown treat as
-// authoritative), not by gen_id. gen_id magnitude alone isn't reliable across
-// platforms — e.g. Genolab's AND-style ids are large reference-lab numbers
-// unrelated to processing order, so gen_id-only sorting could put an old
-// Genolab run above a newer Surfseq one. gen_id is now only a tiebreaker
-// within the same run.
+// When each run was first uploaded: the lowest record id among its samples (ids
+// rise with every upload). Samples added to an old run later don't move it.
+function runUploadOrder() {
+  const first = new Map();
+  rows.forEach(r => {
+    const id = Number(r.id);
+    if (id && (!first.has(r.run_text) || id < first.get(r.run_text))) first.set(r.run_text, id);
+  });
+  return first;
+}
+
+// Run names, latest upload first — the order of every Run dropdown.
+function sortRunsNewestFirst(runs) {
+  const up = runUploadOrder();
+  return runs.sort((a, b) => (up.get(b) || 0) - (up.get(a) || 0) || a.localeCompare(b));
+}
+
+// "Newest/Oldest first" — despite the name, this sorts by run upload order
+// first, not by gen_id: gen_id magnitude isn't reliable across platforms.
+// gen_id is only a tiebreaker within the same run.
 function sortRowsByGenId(list, dir) {
+  const up = runUploadOrder();
   return list.slice().sort((a, b) => {
     const runA = parseInt(a.run_number || 0, 10);
     const runB = parseInt(b.run_number || 0, 10);
@@ -2412,8 +2426,11 @@ function sortRowsByGenId(list, dir) {
     const noRunA = runA === DEFAULT_RUN_NUMBER;
     const noRunB = runB === DEFAULT_RUN_NUMBER;
     if (noRunA !== noRunB) return noRunA ? 1 : -1;
+    const upA = up.get(a.run_text) || 0, upB = up.get(b.run_text) || 0;
     let cmp;
-    if (runA !== runB) {
+    if (upA !== upB) {
+      cmp = upA - upB;
+    } else if (runA !== runB) {
       cmp = runA - runB;
     } else {
       const runTextCmp = String(a.run_text || '').localeCompare(String(b.run_text || ''));
@@ -2614,8 +2631,10 @@ function schemeBucket(scheme) {
 function extractRunNumber(text) {
   if (!text) return null;
   const trimmed = String(text).trim();
-  const native = trimmed.match(/^(?:(?:surfseq|genolab)[\s-]*)?run[\s-]*(\d+)\s*$/i);
-  if (native) return parseInt(native[1], 10);
+  // A batch letter ("147B") is still tracker run 147. Lettered runs below the
+  // release-date cutoff stay foreign, so they are never auto-released.
+  const native = trimmed.match(/^(?:(?:surf[\s_-]*seq|genolab)[\s_-]*)?run[\s_-]*(\d+)([a-z]?)$/i);
+  if (native && (!native[2] || Number(native[1]) >= FIRST_RUN_WITH_RELEASE_DATES)) return parseInt(native[1], 10);
   const nums = trimmed.match(/\d+/g);
   if (!nums) return null;
   const scheme = trimmed.replace(/[\d\s\-_.]+/g, '').toLowerCase() || 'other';
@@ -3264,8 +3283,7 @@ function populateBulkReleaseRunFilter() {
   const sel = document.getElementById('bulk-release-run-filter');
   if (!sel) return;
   const keep = sel.value;
-  const runs = [...new Set(getBulkReleaseCandidates().map(r => r.run_text).filter(Boolean))]
-    .sort((a, b) => (extractRunNumber(b) || 0) - (extractRunNumber(a) || 0));
+  const runs = sortRunsNewestFirst([...new Set(getBulkReleaseCandidates().map(r => r.run_text).filter(Boolean))]);
   sel.innerHTML = '<option value="">All Runs</option>' +
     runs.map(r => `<option value="${esc(r)}">${esc(formatRunText(r))}</option>`).join('');
   sel.value = keep;
@@ -3452,8 +3470,7 @@ function populateBulkReceivedRunFilter() {
   const sel = document.getElementById('bulk-received-run-filter');
   if (!sel) return;
   const keep = sel.value;
-  const runs = [...new Set(getBulkReceivedCandidates().map(r => r.run_text).filter(Boolean))]
-    .sort((a, b) => (extractRunNumber(b) || 0) - (extractRunNumber(a) || 0));
+  const runs = sortRunsNewestFirst([...new Set(getBulkReceivedCandidates().map(r => r.run_text).filter(Boolean))]);
   sel.innerHTML = '<option value="">All Runs</option>' +
     runs.map(r => `<option value="${esc(r)}">${esc(formatRunText(r))}</option>`).join('');
   sel.value = runs.includes(keep) ? keep : '';
@@ -3609,8 +3626,7 @@ function populateBulkAssignReviewers() {
   if (sel) {
     const keep = sel.value;
     const unreleased = applySelfFilter(rows).filter(isPending);
-    const runs = [...new Set(unreleased.map(r => r.run_text).filter(Boolean))]
-      .sort((a, b) => (extractRunNumber(b) || 0) - (extractRunNumber(a) || 0));
+    const runs = sortRunsNewestFirst([...new Set(unreleased.map(r => r.run_text).filter(Boolean))]);
     sel.innerHTML = '<option value="">All Runs</option>' +
       runs.map(r => `<option value="${esc(r)}">${esc(formatRunText(r))}</option>`).join('');
     sel.value = keep;
@@ -5087,16 +5103,7 @@ function syncPriorityRailHeight() {
 window.addEventListener('resize', syncPriorityRailHeight);
 
 function runOptions(data) {
-  const seen = new Map();
-  data.forEach(r=>{
-    const txt = r.run_text;
-    if (txt && txt !== '—' && !seen.has(txt)) seen.set(txt, parseInt(r.run_number||0,10)||0);
-  });
-  return [...seen.keys()].sort((a,b)=>{
-    const na = seen.get(a), nb = seen.get(b);
-    if (nb !== na) return nb - na;
-    return a.localeCompare(b);
-  });
+  return sortRunsNewestFirst([...new Set(data.map(r => r.run_text).filter(t => t && t !== '—'))]);
 }
 
 function populateRunFilter(selectId, data) {
@@ -6149,8 +6156,7 @@ function openEmpModal(empName) {
   document.getElementById('qmodal-title').textContent = `${empName}'s Reviews`;
   document.getElementById('qmodal-count').textContent = ` · ${empRows.length} record${empRows.length!==1?'s':''}`;
 
-  const runs = [...new Set(empRows.map(r => r.run_text).filter(Boolean))]
-    .sort((a,b) => (extractRunNumber(b)||0) - (extractRunNumber(a)||0));
+  const runs = sortRunsNewestFirst([...new Set(empRows.map(r => r.run_text).filter(Boolean))]);
   const counts = teamWorkloadBreakdown(empRows);
   const filterHtml = `
     <div style="padding:12px 22px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -6412,7 +6418,7 @@ function updateRelCount() {
   if (el) el.textContent = getFilteredTableData('released').length;
 }
 
-const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text','remarks','client','received_date','tat','rep_exp','cnv_status','_status','_overdue_days','pri_rev'];
+const OVERDUE_COLS = ['name','test','gen_id','and_id','run_text','remarks','client','received_date','tat','rep_exp','cnv_status','_overdue_days','pri_rev'];
 
 function getOverdueRows() {
   const today = new Date(); today.setHours(0,0,0,0);
@@ -6446,7 +6452,7 @@ function getFilteredOverdue() {
   if (clientF)  data = data.filter(r=>r.client===clientF);
   if (status)   data = data.filter(r=>rowMatchesStatusFilter(r, status));
   if (numDays)  data = data.filter(r=>r._overdue_days===numDays);
-  if (reviewer) data = data.filter(r=>r.pri_rev===reviewer);
+  if (reviewer) data = data.filter(r=>r.pri_rev===reviewer || normalizeAnalystName(r.pri_rev)===reviewer);
   if (cnv)      data = data.filter(r=>r.cnv_status===cnv);
   if (q)        data = data.filter(r=>
     (r.name||'').toLowerCase().includes(q)||(r.test||'').toLowerCase().includes(q)||
@@ -6465,7 +6471,8 @@ function renderOverdue() {
   const revSel = document.getElementById('f-overdue-reviewer');
   if (revSel) {
     const curRev = revSel.value;
-    const revVals = [...new Set(getOverdueRows().map(r=>r.pri_rev).filter(Boolean))].sort();
+    // Every team lead always listed, plus any other reviewer found on overdue rows.
+    const revVals = [...new Set([...REVIEWERS, ...getOverdueRows().map(r=>r.pri_rev).filter(Boolean)])].sort();
     revSel.innerHTML = '<option value="">All Reviewers</option>';
     revVals.forEach(v=>{ const o=document.createElement('option'); o.value=v; o.textContent=v; revSel.appendChild(o); });
     if (revVals.includes(curRev)) revSel.value=curRev;
@@ -7605,7 +7612,8 @@ function groupNotifications(list) {
 function notificationText(g) {
   if (g.kind === 'run_uploaded') {
     const n = g.items.reduce((sum, i) => sum + (i.count || 0), 0);
-    return `<b>${n} new sample${n === 1 ? '' : 's'}</b> uploaded to <b>${esc(g.run)}</b> on ${esc(g.date)}.`;
+    const action = g.existing ? 'added to existing run' : 'uploaded to';
+    return `<b>${n} new sample${n === 1 ? '' : 's'}</b> ${action} <b>${esc(g.run)}</b> on ${esc(g.date)}.`;
   }
   if (g.kind === 'flagged') {
     const c = g.items.length;

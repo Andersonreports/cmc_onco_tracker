@@ -115,8 +115,9 @@ def record_flag_remarks(changes: list[tuple[dict, str, str]]) -> None:
         print(f"[exome_notifications] flag not recorded: {e}")
 
 
-def record_run_uploads(rows: list[dict]) -> None:
-    """One notification per run in an upload, addressed to every team lead."""
+def record_run_uploads(rows: list[dict], existing_runs: set[str] = frozenset()) -> None:
+    """One notification per run in an upload, addressed to every team lead.
+    existing_runs: the runs that already had samples from an earlier day."""
     runs: dict[str, list[dict]] = {}
     for row in rows:
         runs.setdefault(str(row.get("run_text") or "").strip(), []).append(row)
@@ -130,6 +131,7 @@ def record_run_uploads(rows: list[dict]) -> None:
         "sample": "",
         "gen_id": "",
         "run": run,
+        "existing": run in existing_runs,
         "count": len(group),
         "by": str(group[0].get("last_updated_by") or "").strip(),
         "date": now.strftime("%d-%m-%Y"),

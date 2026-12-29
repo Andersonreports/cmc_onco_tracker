@@ -268,7 +268,10 @@ UNASSIGNED_RUN = 9999
 # foreign scheme (the label with its digits and separators stripped out)
 # gets its own offset derived from its own name, keeping it well outside
 # the legacy range and distinct from every other foreign scheme.
-_NATIVE_RUN_RE = re.compile(r"^(?:(?:surfseq|genolab)[\s-]*)?run[\s-]*(\d+)\s*$", re.IGNORECASE)
+# A batch letter ("147B") is still tracker run 147. Lettered runs below the
+# release-date cutoff (54) stay foreign, so they are never auto-released.
+_NATIVE_RUN_RE = re.compile(r"^(?:(?:surf[\s_-]*seq|genolab)[\s_-]*)?run[\s_-]*(\d+)([a-z]?)$", re.IGNORECASE)
+_FIRST_RUN_WITH_RELEASE_DATES = 54
 _FOREIGN_RUN_BASE_OFFSET = 1_000_000
 _NON_SCHEME_CHARS = re.compile(r"[\d\s\-_.]+")
 
@@ -277,7 +280,7 @@ def _run_number(run_text: str) -> int:
     """Last number in the run label, e.g. 'SURFseq- Run-102' -> 102."""
     text = str(run_text or "").strip()
     native = _NATIVE_RUN_RE.match(text)
-    if native:
+    if native and (not native.group(2) or int(native.group(1)) >= _FIRST_RUN_WITH_RELEASE_DATES):
         return int(native.group(1))
     nums = re.findall(r"\d+", text)
     if not nums:
@@ -514,8 +517,27 @@ def get_report(report_id_: str) -> dict | None:
     return None
 
 
+def _run_key(run_text) -> str:
+    """One run however it was typed: "RUN -136A" and "Run - 136A" match."""
+    return re.sub(r"[\s_-]+", "", str(run_text or "")).lower()
+
+
+def _earlier_runs() -> set[str]:
+    """Runs that already had samples before today — read before an upload, so
+    the team leads can be told it added to an existing run. Best-effort."""
+    try:
+        today = datetime.now(_LAB_TZ).strftime("%d-%m-%Y")
+        return {_run_key(r.get("run_number"))
+                for r in _records(_post(PATH_LIST, {"sample_data": {}}))
+                if _sql_date_in(r.get("created_at")) != today}
+    except Exception as e:
+        print(f"[reports_client] existing runs not read: {e}")
+        return set()
+
+
 def create_report(payload: dict) -> dict:
     rec = _to_it(payload)
+    earlier = _earlier_runs()
     invalidate_list_cache()
     resp = _post(PATH_INSERT, {"sample_data": rec})
     invalidate_list_cache()           # and again, for a poll that read mid-save
@@ -531,7 +553,7 @@ def create_report(payload: dict) -> dict:
     _overlay_set(row["id"], row)
     row["_response"] = resp if isinstance(resp, dict) else {}
     _notify([(row, "", row.get("pri_rev", ""))])
-    _notify_uploads([row])
+    _notify_uploads([row], earlier)
     _notify_flags([(row, "", row.get("remarks", ""))])
     return row
 
@@ -573,10 +595,11 @@ def _notify(changes: list[tuple[dict, str, str]]) -> None:
         print(f"[reports_client] notification not recorded: {e}")
 
 
-def _notify_uploads(rows: list[dict]) -> None:
+def _notify_uploads(rows: list[dict], earlier: set[str]) -> None:
     try:
         import exome_notifications
-        exome_notifications.record_run_uploads(rows)
+        existing = {r.get("run_text") for r in rows if _run_key(r.get("run_text")) in earlier}
+        exome_notifications.record_run_uploads(rows, {str(t or "").strip() for t in existing})
     except Exception as e:
         print(f"[reports_client] upload notification not recorded: {e}")
 
@@ -595,11 +618,12 @@ def bulk_add(reports: list[dict]) -> int:
     if not reports:
         return 0
     recs = [_to_it(r) for r in reports]
+    earlier = _earlier_runs()
     invalidate_list_cache()
     _post(PATH_BULK, {"sample_data": recs})
     invalidate_list_cache()           # and again, for a poll that read mid-save
     _notify([(r, "", r.get("pri_rev", "")) for r in reports])
-    _notify_uploads(reports)
+    _notify_uploads(reports, earlier)
     _notify_flags([(r, "", r.get("remarks", "")) for r in reports])
 
     for r, rec in zip(reports, recs):
