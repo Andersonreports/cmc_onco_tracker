@@ -305,7 +305,7 @@ def _all_views(db: Session) -> List[dict]:
 
 # Tracker stages: the hand-over of the printed checklist, then the nine steps of the form. (key, label, kind)
 HANDOVER = [("collected_by", "Checklist given to GA", "name"), ("received", "Checklist received", "name"),
-            ("project_file_status", "Project file status", "yes_no"), ("backup_status", "Backup status", "yes_no")]
+            ("project_file_status", "Project file status", "yes_no")]
 STAGES = HANDOVER + [(k, lbl, "step") for k, lbl, _ in T.PEOPLE]
 
 
@@ -523,14 +523,26 @@ def export_dashboard(db: Session = Depends(get_db), user: models.User = Depends(
 
 # --------------------------------------------------------------------------- team list, hand-over details
 
+# Anderson's names until the list is saved from the "Team members" dialog.
+DEFAULT_TEAM = [
+    "Naveen Kumar", "Sanjai", "Diwakar M", "Raghavi Baskaran", "Dhivya",
+    "Vignesh V", "Sanjay Kumar", "Dhanushkumar", "Gayathri S", "Shruti H",
+    "Vikramadhithya", "Nivedhana R", "Tamilarasu Pandian V", "Sethupathy S", "Tarakesh K",
+    "Mohammed Muddassir", "Dr. Subashini M", "Chandravamshi", "Nikhil Arjun", "Dr. Sudha",
+    "Jeeva V", "Nandhana S",
+]
+
+
 def _team_path():
     return org_data_dir(current_org.get()) / "checklist_team.json"
 
 
 def _team() -> List[str]:
-    """The names offered in the 'Checklist Given To' dropdown (kept per organization)."""
+    """The names offered in the 'Checklist Given To' and 'Received By' dropdowns (kept per organization)."""
     try:
         names = json.loads(_team_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return list(DEFAULT_TEAM) if current_org.get() == DEFAULT_ORG else []
     except (OSError, ValueError):
         return []
     return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
@@ -564,12 +576,12 @@ def save_team(body: TeamBody, user: models.User = Depends(CR.readers)):
 class SampleUpdate(BaseModel):
     run_number: str
     sample_id: str
-    fields: Dict[str, str]  # collected_by, received, project_file_status, backup_status
+    fields: Dict[str, str]  # collected_by, received, project_file_status
 
 
 @overview_router.put("/sample")
 def update_sample(body: SampleUpdate, db: Session = Depends(get_db), user: models.User = Depends(CR.readers)):
-    """Checklist Given To / Received By / Project File Status / Backup Status of one sample (any stage of the run)."""
+    """Checklist Given To / Received By / Project File Status of one sample (any stage of the run)."""
     run = CR._run(db, body.run_number)
     d = CR._draft(db, run)
     data = CR._data(d)

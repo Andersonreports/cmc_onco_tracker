@@ -136,24 +136,24 @@ class TrackerTest(unittest.TestCase):
 
     def test_checklist_sheet_has_collected_received_project_file_columns(self):
         from qc_hub.routers import consolidated as CR
-        rows = [{"sample_id": A[0], "collected_by": "  Ravi  K ", "received": "Courier 22-12", "project_file_status": "yes", "backup_status": "NO"},
+        rows = [{"sample_id": A[0], "collected_by": "  Ravi  K ", "received": "Courier 22-12", "project_file_status": "yes"},
                 {"sample_id": B[0], "project_file_status": "No"}]
         state = CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=rows), self.user, reopen=False)
-        self.assertEqual(state["checklist_columns"][-4:], ["Checklist Given To", "Received By", "Project File Status", "Backup Status"])
+        self.assertEqual(state["checklist_columns"][-3:], ["Checklist Given To", "Received By", "Project File Status"])
         vals = {r["sample_id"]: r["values"] for r in state["checklist"]}
-        self.assertEqual(vals[A[0]][-4:], ["Ravi K", "Courier 22-12", "Yes", "No"])
-        self.assertEqual(vals[B[0]][-4:], [None, None, "No", None])
+        self.assertEqual(vals[A[0]][-3:], ["Ravi K", "Courier 22-12", "Yes"])
+        self.assertEqual(vals[B[0]][-3:], [None, None, "No"])
         # in the Excel: after Review, with Status still where it was
         d = CR._draft(self.db, self.f.r())
         wb = openpyxl.load_workbook(io.BytesIO(CR._partial_workbook(self.f.r(), d, ["Checklist"])))
         head = [c.value for c in wb["Checklist"][1]]
-        self.assertEqual(head[13:], ["Status", "itdose status", "Repeat Expansion", "Review", "Checklist Given To", "Received By", "Project File Status", "Backup Status"])
-        self.assertEqual([c.value for c in wb["Checklist"][2]][-4:], ["Ravi K", "Courier 22-12", "Yes", "No"])
+        self.assertEqual(head[13:], ["Status", "itdose status", "Repeat Expansion", "Review", "Checklist Given To", "Received By", "Project File Status"])
+        self.assertEqual([c.value for c in wb["Checklist"][2]][-3:], ["Ravi K", "Courier 22-12", "Yes"])
         # bad input is refused; an empty value clears it
         with self.assertRaises(HTTPException):
-            CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=[{"sample_id": A[0], "project_file_status": "maybe"}]), self.user, reopen=False)
+            CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=[{"sample_id": A[0], "project_file_status": "x" * 201}]), self.user, reopen=False)
         state = CR._apply_checklist(self.db, self.f.r(), CR.TatRows(rows=[{"sample_id": A[0], "collected_by": ""}]), self.user, reopen=False)
-        self.assertIsNone({r["sample_id"]: r["values"] for r in state["checklist"]}[A[0]][-4])
+        self.assertIsNone({r["sample_id"]: r["values"] for r in state["checklist"]}[A[0]][-3])
 
     def test_pdf_has_two_pages_per_sample(self):
         resp = TR.checklist_pdf("R1", TR.PdfBody(sample_ids=[A[0]]), db=self.db, user=self.user)
@@ -244,13 +244,13 @@ class TrackerTest(unittest.TestCase):
         from pathlib import Path
         from unittest import mock
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(TR, "_team_path", return_value=Path(tmp) / "team.json"):
-            self.assertEqual(TR.get_team(user=self.user), {"names": []})
+            self.assertEqual(TR.get_team(user=self.user), {"names": TR.DEFAULT_TEAM})  # nothing saved yet
             self.assertEqual(TR.save_team(TR.TeamBody(names=[" Ravi  K ", "ravi k", "", "Meena"]), user=self.user), {"names": ["Ravi K", "Meena"]})
             self.assertEqual(self.dash()["team"], ["Ravi K", "Meena"])
         out = TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields={
-            "collected_by": "Ravi K", "received": " Meena ", "project_file_status": "yes", "backup_status": "no"}), db=self.db, user=self.user)
-        self.assertEqual(out["extra"], {"collected_by": "Ravi K", "received": "Meena", "project_file_status": "Yes", "backup_status": "No"})
-        for bad in ({"backup_status": "maybe"}, {"nope": "x"}):
+            "collected_by": "Ravi K", "received": " Meena ", "project_file_status": "yes"}), db=self.db, user=self.user)
+        self.assertEqual(out["extra"], {"collected_by": "Ravi K", "received": "Meena", "project_file_status": "Yes"})
+        for bad in ({"project_file_status": "x" * 201}, {"nope": "x"}):
             with self.assertRaises(HTTPException, msg=bad):
                 TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields=bad), db=self.db, user=self.user)
         with self.assertRaises(HTTPException):
@@ -258,12 +258,12 @@ class TrackerTest(unittest.TestCase):
         d = self.dash()
         counts = d["runs"][0]["stage_counts"]
         self.assertEqual((counts["collected_by"]["done"], counts["received"]["done"]), (1, 1))
-        self.assertEqual((counts["project_file_status"], counts["backup_status"]), ({"done": 1, "no": 0}, {"done": 0, "no": 1}))
-        self.assertEqual({s["anderson_id"]: s["extra"]["backup_status"] for s in d["samples"]}, {"AND001": "No", "AND002": ""})
+        self.assertEqual(counts["project_file_status"], {"done": 1, "no": 0})
+        self.assertEqual({s["anderson_id"]: s["extra"]["project_file_status"] for s in d["samples"]}, {"AND001": "Yes", "AND002": ""})
 
     def test_details_list_every_field_of_the_checklist(self):
         self.put([{"sample_id": A[0], "fields": {"dq_reviewer": "Nandhana"}}])
-        TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields={"backup_status": "Yes"}), db=self.db, user=self.user)
+        TR.update_sample(TR.SampleUpdate(run_number="R1", sample_id=A[0], fields={"project_file_status": "Yes"}), db=self.db, user=self.user)
         out = TR.sample_details(TR.DetailsBody(run_number="R1", sample_ids=[A[0], "nope"]), db=self.db, user=self.user)
         self.assertEqual(list(out), [A[0]])
         secs = {s["name"]: {f["label"]: f for f in s["fields"]} for s in out[A[0]]["sections"]}
@@ -272,7 +272,7 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(len(secs["Sample QC"]), sum(1 for *_, sec in T.AUTO_FIELDS if sec == "Sample QC"))
         self.assertEqual(secs["Checklist steps"]["Data QC Reviewer"]["value"], "Nandhana")
         self.assertTrue(secs["Checklist steps"]["Data QC Reviewer"]["on"])
-        self.assertEqual(secs["Hand-over"]["Backup Status"]["value"], "Yes")
+        self.assertEqual(secs["Hand-over"]["Project File Status"]["value"], "Yes")
 
     def test_bulk_download_is_a_zip_of_run_pdfs(self):
         import zipfile

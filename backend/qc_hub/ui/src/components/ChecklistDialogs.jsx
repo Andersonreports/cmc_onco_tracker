@@ -3,8 +3,8 @@ import { createPortal } from "react-dom";
 import { api, downloadTrackerList } from "../api";
 import { Alert, Icon, Spinner } from "./ui";
 
-const FIELDS = ["collected_by", "received", "project_file_status", "backup_status"];
-const YES_NO = new Set(["project_file_status", "backup_status"]);
+const FIELDS = ["collected_by", "received", "project_file_status"];
+const YES_NO = new Set(["project_file_status"]);
 
 export function Modal({ title, subtitle, onClose, children, wide = false, actions = null, expandable = false, fill = false, extraWide = false, toolbar = null }) {
   const [full, setFull] = useState(false);
@@ -66,8 +66,9 @@ function AllFields({ detail }) {
 }
 
 /** One matching sample, with the four hand-over details to fill in. */
-function MatchCard({ s, labels, onSaved, detail, showAll }) {
+function MatchCard({ s, labels, team, onSaved, detail, showAll }) {
   const [form, setForm] = useState(s.extra);
+  const [other, setOther] = useState({}); // field -> "Other" picked from its list
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(false);
@@ -82,13 +83,33 @@ function MatchCard({ s, labels, onSaved, detail, showAll }) {
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
   const label = (f) => <span className="block text-xs font-semibold text-slate-600 mb-1">{labels[f]}</span>;
-  const yesNo = (f) => (
+  // A name already on the sample stays selectable even if it has since left the team list.
+  const person = (f) => (
     <label key={f} className="block">{label(f)}
       <select value={form[f] || ""} onChange={(e) => set(f, e.target.value)} className={inputCls}>
-        <option value="">—</option><option>Yes</option><option>No</option>
+        <option value="">—</option>
+        {form[f] && !team.includes(form[f]) && <option>{form[f]}</option>}
+        {team.map((n) => <option key={n}>{n}</option>)}
       </select>
     </label>
   );
+  // Yes / No, or "Other" with a box to type in.
+  const yesNo = (f) => {
+    const value = form[f] || "";
+    const typed = other[f] || (value !== "" && value !== "Yes" && value !== "No");
+    return (
+      <div key={f}>
+        <label className="block">{label(f)}
+          <select value={typed ? "Other" : value} className={inputCls}
+            onChange={(e) => { const v = e.target.value; setOther((o) => ({ ...o, [f]: v === "Other" })); set(f, v === "Other" ? "" : v); }}>
+            <option value="">—</option><option>Yes</option><option>No</option><option>Other</option>
+          </select>
+        </label>
+        {typed && <input autoFocus={other[f]} value={value} maxLength={200} placeholder="Type the status" aria-label={`${labels[f]}: other`}
+          onChange={(e) => set(f, e.target.value)} className={`${inputCls} mt-2`} />}
+      </div>
+    );
+  };
 
   return (
     <li className="px-5 py-4">
@@ -100,14 +121,9 @@ function MatchCard({ s, labels, onSaved, detail, showAll }) {
         <span className="text-xs text-slate-400 truncate">{s.sample_name}</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block">{label("collected_by")}
-          <input list="tracker-team" value={form.collected_by || ""} maxLength={200} placeholder="Name of the analyst" onChange={(e) => set("collected_by", e.target.value)} className={inputCls} />
-        </label>
-        <label className="block">{label("received")}
-          <input list="tracker-team" value={form.received || ""} maxLength={200} placeholder="Name of the receiver" onChange={(e) => set("received", e.target.value)} className={inputCls} />
-        </label>
+        {person("collected_by")}
+        {person("received")}
         {yesNo("project_file_status")}
-        {yesNo("backup_status")}
       </div>
       <div className="mt-3 flex items-center gap-3">
         <button type="button" className="btn-primary !py-1.5 !px-3 text-xs" disabled={busy || !changed.length} onClick={save}>
@@ -121,7 +137,7 @@ function MatchCard({ s, labels, onSaved, detail, showAll }) {
   );
 }
 
-export function SearchDialog({ title = "Sample details", searched, matches, labels, onSaved, onClose }) {
+export function SearchDialog({ title = "Sample details", searched, matches, labels, team, onSaved, onClose }) {
   const [showAll, setShowAll] = useState(false);
   const [details, setDetails] = useState({}); // "run:sample" -> { sections }
   const [error, setError] = useState(null);
@@ -152,7 +168,7 @@ export function SearchDialog({ title = "Sample details", searched, matches, labe
         ? <p className="p-10 text-center text-sm text-slate-500">No sample has this Gen ID or Anderson ID.</p>
         : <ul className="divide-y divide-slate-100">{matches.map((s) => {
           const key = `${s.run_number}:${s.sample_id}`;
-          return <MatchCard key={key} s={s} labels={labels} onSaved={onSaved} showAll={showAll} detail={details[key]} />;
+          return <MatchCard key={key} s={s} labels={labels} team={team} onSaved={onSaved} showAll={showAll} detail={details[key]} />;
         })}</ul>}
     </Modal>
   );
@@ -240,7 +256,7 @@ export function TeamDialog({ team, onClose, onSaved }) {
     catch (e) { setError(e.message); setBusy(false); }
   };
   return (
-    <Modal title="Team members" subtitle="The names suggested in “Checklist Given To” and “Received By”. One name per line." onClose={onClose}>
+    <Modal title="Team members" subtitle="The names in the “Checklist Given To” and “Received By” dropdowns. One name per line." onClose={onClose}>
       <div className="p-5 space-y-3">
         {error && <Alert kind="error" onDismiss={() => setError(null)}>{error}</Alert>}
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={10} className={`${inputCls} font-sans`} placeholder={"Ravi K\nMeena S"} autoFocus />

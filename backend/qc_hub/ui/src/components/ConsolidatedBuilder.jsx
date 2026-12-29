@@ -2546,7 +2546,7 @@ function ChecklistStage({ state, setState, runNumber, continueRef }) {
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
-              {shownCols.map(({ id: i }) => (
+              {shownCols.flatMap(({ id: i }) => [
                 <th key={i} ref={(el) => { thRefs.current[i] = el; }} style={frozenStyle(i)}
                   className={`${TH} group/th bg-slate-50 ${isFrozen(i) ? `sticky z-20 ${frozenEdge(i)}` : ""}`}>
                   <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -2560,18 +2560,19 @@ function ChecklistStage({ state, setState, runNumber, continueRef }) {
                     ) : cols[i]}
                     <FreezePinButton on={isFrozen(i)} onClick={() => toggleFreeze(i)} />
                   </span>
-                </th>
-              ))}
+                </th>,
+                i === STATUS && <th key="reason" className={`${TH} bg-slate-50`}>Reason</th>,
+              ])}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((r) => { const bad = r.values[STATUS] === "Mismatch"; return (
               // A mismatch row gets a light rose tint across the whole row (frozen cells repeat it, being opaque).
               <tr key={r.sample_id} className={`group ${bad ? "bg-rose-50 hover:bg-rose-100/70" : "hover:bg-slate-50"}`}>
-                {shownCols.map(({ id: i }) => {
+                {shownCols.flatMap(({ id: i }) => {
                   const v = r.values[i];
                   const fz = isFrozen(i) ? `sticky z-[5] ${bad ? "bg-rose-50 group-hover:bg-rose-100" : "bg-white group-hover:bg-slate-50"} ${frozenEdge(i)}` : "";
-                  return i === REVIEW ? (
+                  const cell = i === REVIEW ? (
                     <td key={i} style={frozenStyle(i)} className={`${TD} min-w-[12rem] ${fz}`}>{noteCell(r, "table")}</td>
                   ) : i === STATUS ? (
                     <td key={i} style={frozenStyle(i)} className={`${TD} ${fz}`}>
@@ -2595,12 +2596,18 @@ function ChecklistStage({ state, setState, runNumber, continueRef }) {
                         : v === null || v === undefined ? "" : String(v)}
                     </td>
                   );
+                  if (i !== STATUS) return [cell];
+                  return [cell, (
+                    <td key="reason" className={`${TD} text-xs whitespace-nowrap ${bad ? "font-semibold text-red-700" : "text-slate-300"}`}>
+                      {bad ? `TRF ${r.values[colAt("Gender_TRF")]}, IGV ${r.values[colAt("Gender_IGV")]}` : "—"}
+                    </td>
+                  )];
                 })}
               </tr>
             ); })}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={SHOW.length} className="px-3 py-8 text-center text-sm text-slate-500">
+                <td colSpan={SHOW.length + 1} className="px-3 py-8 text-center text-sm text-slate-500">
                   {q ? <>Nothing matches “{query.trim()}”. <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => setQuery("")}>Clear search</button></>
                     : `No ${String(show).toLowerCase()} samples.`}
                 </td>
@@ -3521,9 +3528,9 @@ function StatusToggle({ value, onChange, label }) {
 
 const ROW_TONE = { PASS: "#10b981", FAIL: "#f43f5e", PENDING: "#f59e0b" };
 const FIELD_LABEL = { tat: "TAT", itdose_status: "ITDose", repeat_results: "Repeat Expansion", review: "Review",
-  collected_by: "Checklist Given To", received: "Received By", project_file_status: "Project File Status", backup_status: "Backup Status" };
+  collected_by: "Checklist Given To", received: "Received By", project_file_status: "Project File Status" };
 const FIELD_HINT = { tat: "Enter TAT", itdose_status: "ITDose status", repeat_results: "Result", review: "Add a note…",
-  collected_by: "Name", received: "Name", project_file_status: "Select", backup_status: "Select" };
+  collected_by: "Name", received: "Name", project_file_status: "Yes / No / type" };
 
 /** The Checklist sheet itself; while `editing`, its TAT, ITDose, Repeat Expansion and Review cells become inputs
  *  and Status an Auto / PASS / FAIL switch, with a Save bar that follows you down the page.
@@ -3543,7 +3550,7 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
   const F = { tat: head.indexOf("TAT"), review: head.indexOf("Review"),
     itdose_status: colOf(/^itdose/i), repeat_results: colOf(/^repeat expansion/i),
     collected_by: colOf(/^(collected by|checklist given to)$/i), received: colOf(/^(received|received by)$/i),
-    project_file_status: colOf(/^project file status$/i), backup_status: colOf(/^backup status$/i) };
+    project_file_status: colOf(/^project file status$/i) };
   const EDIT_FIELDS = Object.keys(F).filter((k) => F[k] >= 0);
   const A = head.indexOf("Anderson_ID");
   const S = head.indexOf("Status");
@@ -3756,19 +3763,11 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
             return (
               <td key={c} style={lead(c)} className={`p-0 border-b border-slate-100 ${dirty ? "bg-amber-50" : bg} ${fz(c)}`}>
                 <div className="relative">
-                  {f === "project_file_status" || f === "backup_status" ? (
-                    <select data-nav={f} data-i={i} aria-label={`${FIELD_LABEL[f]} of ${row[A] ?? sid}`} value={valueOf(sid, f)}
-                      onChange={(e) => setField(sid, f, e.target.value)}
-                      className={`w-full min-w-[9rem] bg-transparent px-2 py-1.5 text-xs outline-none ring-1 ring-inset focus:bg-white focus:ring-2 focus:ring-brand-500 ${dirty ? "ring-amber-300" : "ring-slate-200"}`}>
-                      <option value="">—</option><option>Yes</option><option>No</option>
-                    </select>
-                  ) : (
-                  <input data-nav={f} data-i={i} placeholder={FIELD_HINT[f]} aria-label={`${FIELD_LABEL[f]} of ${row[A] ?? sid}`}
+                  <input list={f === "project_file_status" ? "yes-no" : undefined} data-nav={f} data-i={i} placeholder={FIELD_HINT[f]} aria-label={`${FIELD_LABEL[f]} of ${row[A] ?? sid}`}
                     className={`w-full bg-transparent ${f === "review" ? "min-w-[16rem]" : f === "tat" ? "min-w-[6rem]" : "min-w-[9rem]"} px-2.5 py-1.5 text-xs outline-none ring-1 ring-inset placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 ${dirty ? "ring-amber-300" : "ring-slate-200"}`}
                     maxLength={f === "review" ? 500 : f === "tat" ? 50 : 200} value={valueOf(sid, f)}
                     onKeyDown={(e) => onCellKey(e, f, i)}
                     onChange={(e) => setField(sid, f, e.target.value)} />
-                  )}
                   {dirty && <span title="Changed, not saved yet" className="pointer-events-none absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-amber-500" />}
                 </div>
               </td>
@@ -3905,6 +3904,7 @@ function ChecklistSheetView({ sheet, state, setState, runNumber, editing, onDone
         </div>
       )}
 
+      <datalist id="yes-no"><option value="Yes" /><option value="No" /></datalist>
       <div ref={tableRef} className="border border-slate-200 rounded-xl overflow-auto bg-white shadow-sm" style={{ maxHeight: maxH }}>
         <table className="text-xs w-full">
           <thead>

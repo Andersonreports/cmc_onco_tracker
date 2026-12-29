@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from fpdf import FPDF
+from PIL import Image
 
 from . import consolidated as C
 
@@ -175,7 +176,11 @@ def _t(v) -> str:
 
 # The letterhead's top and bottom bands, cut from the A4 report sheet, and their heights on an A4 page (pt).
 ASSETS = Path(__file__).parent / "assets"
-HEADER, HEADER_H = ASSETS / "checklist_header.png", 82.8
+BAND, BAND_H = ASSETS / "checklist_band.png", 14
+LOGO, ADDRESS = ASSETS / "checklist_logo.png", ASSETS / "checklist_address.png"
+LOGO_H, ADDRESS_H, HEADER_H = 37, 35, 68
+# Printers cannot reach the paper's edge: the bands stop EDGE short of it, the form MARGIN short.
+EDGE, MARGIN = 14, 30
 FOOTER, FOOTER_H = ASSETS / "checklist_footer.png", 49.9
 
 
@@ -189,17 +194,24 @@ class _Form(FPDF):
 
     def header(self):  # FPDF calls this on every new page
         if self.letterhead:
-            self.image(str(HEADER), x=0, y=0, w=self.w, h=HEADER_H)
-            self.image(str(FOOTER), x=0, y=self.h - FOOTER_H, w=self.w, h=FOOTER_H)
+            width = self.w - 2 * EDGE
+            self.image(str(BAND), x=EDGE, y=EDGE, w=width, h=BAND_H)
+            self.image(str(LOGO), x=MARGIN, y=EDGE + BAND_H + 4, h=LOGO_H)
+            with Image.open(ADDRESS) as im:
+                address_w = ADDRESS_H * im.width / im.height
+            self.image(str(ADDRESS), x=self.w - MARGIN - address_w, y=EDGE + BAND_H + 5, w=address_w, h=ADDRESS_H)
+            footer_h = FOOTER_H * width / self.w
+            self.image(str(FOOTER), x=EDGE, y=self.h - EDGE - footer_h, w=width, h=footer_h)
 
     @contextmanager
     def body(self):
-        """The form is laid out for a Letter page; on the letterhead it is moved as a whole, centred between the bands."""
+        """The form is laid out for a Letter page; on the letterhead it is scaled as a whole into the margins, below the header."""
         if not self.letterhead:
             yield
             return
-        with self.local_context():
-            self._out(f"1 0 0 1 {(self.w - L - R) / 2:.2f} {-(HEADER_H - 20):.2f} cm")  # PDF y runs upwards
+        scale = (self.w - 2 * MARGIN) / (R - L)
+        with self.local_context():  # PDF y runs upwards
+            self._out(f"{scale:.4f} 0 0 {scale:.4f} {MARGIN - scale * L:.2f} {self.h * (1 - scale) - HEADER_H:.2f} cm")
             yield
 
     # a cell with a border, text fitted by shrinking the font

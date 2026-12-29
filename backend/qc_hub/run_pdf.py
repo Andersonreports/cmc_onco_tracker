@@ -225,6 +225,9 @@ def _stage_statuses(path: str) -> dict:
             sid, st = validation._col(keys, r, "sampleid"), validation._col(keys, r, "status")
             if sid and st:
                 out["fastp"][str(sid)] = str(st).strip()
+            why = validation._col(keys, r, "reason")
+            if sid and why:
+                out.setdefault("fastp_reason", {})[str(sid)] = str(why).strip()
         keys, rows = validation._table(wb, lambda k: k == "checklist", "andersonid")
         for r in rows:
             st = validation._col(keys, r, "status")
@@ -538,9 +541,10 @@ def _cell(pdf, x, y, w, h, text, fill=None, bold=False, color=(0, 0, 0), align="
     pdf.set_text_color(0, 0, 0)
 
 
-def _table(pdf, title, header_rows, rows, widths, font_size=7.0, row_h=4.4, row_fill=None, cell_color=None):
+def _table(pdf, title, header_rows, rows, widths, font_size=7.0, row_h=4.4, row_fill=None, cell_color=None, shrink=()):
     """Paginated bordered table, centred. header_rows: list of [(text, span)] rows.
-    row_fill(i, row) -> rgb | None; cell_color(i, j, row) -> rgb | None."""
+    row_fill(i, row) -> rgb | None; cell_color(i, j, row) -> rgb | None.
+    shrink: columns whose long text takes a smaller font instead of being cut off."""
     total_w = sum(widths)
     x0 = (PAGE_W - total_w) / 2
     per_page = max(1, int((BOTTOM - TOP - row_h * len(header_rows)) // row_h))
@@ -561,7 +565,14 @@ def _table(pdf, title, header_rows, rows, widths, font_size=7.0, row_h=4.4, row_
             fill = row_fill(i, row) if row_fill else None
             for j, (v, w) in enumerate(zip(row, widths)):
                 color = (cell_color(i, j, row) if cell_color else None) or (0, 0, 0)
+                if j in shrink:
+                    size = font_size
+                    pdf.set_font("Helvetica", "", size)
+                    while size > 4 and pdf.get_string_width(_t(v)) > w - 1.2:
+                        size -= 0.25
+                        pdf.set_font_size(size)
                 _cell(pdf, x, y, w, row_h, v, fill=fill, color=color)
+                pdf.set_font_size(font_size)
                 x += w
             y += row_h
 
@@ -964,23 +975,20 @@ def _summary_pages(pdf, plan: Plan):
 
 
 def _gender_pages(pdf, plan: Plan):
-    heads = ["S.No", "Sample_ID", "Sample_Name", "Description", "Gen_ID", "Gender_TRF", "Gender_IGV", "Status"]
-    ck = plan.statuses.get("checklist", {})
+    heads = ["S.No", "Sample_ID", "Sample_Name", "Description", "Gen_ID", "Gender_TRF", "Gender_IGV", "Status", "Reason"]
+    rows = []
+    for i, s in enumerate(plan.samples, 1):
+        trf, igv = s["gender_trf"], s["gender_igv"]
+        check = "" if _is_ntc(s["sample_id"], s["gen_id"]) else C.gender_status(trf, igv)
+        status = {"Match": "PASS", "Mismatch": "FAIL"}.get(check, "")
+        rows.append([i, s["sample_id"], s["sample_name"], s["description"], s["gen_id"], trf, igv, status,
+                     f"TRF {trf}, IGV {igv}" if status == "FAIL" else ""])
 
-    def status_of(s):  # the Checklist Status of the sample (Gen_ID, then Anderson ID)
-        return next((ck[k] for k in (_name_key(s["gen_id"]) if s["gen_id"] else None, _name_key(s["description"]) if s["description"] else None) if k in ck), "")
+    def mismatch(i, j, row):
+        return (200, 30, 30) if j in (5, 6, 7, 8) and _is_fail(row[7]) else None
 
-    rows = [[i, s["sample_id"], s["sample_name"], s["description"], s["gen_id"], s["gender_trf"], s["gender_igv"], status_of(s)]
-            for i, s in enumerate(plan.samples, 1)]
-
-    def mismatch(i, j, row):  # same rule as the Checklist / validation
-        if j in (5, 6) and C.gender_status(row[5], row[6]) == "Mismatch":
-            return (200, 30, 30)
-        if j == 7 and _is_fail(row[7]):
-            return (200, 30, 30)
-        return None
-
-    _table(pdf, "Gender Table", [[(h, 1) for h in heads]], rows, [12, 40, 80, 36, 46, 24, 24, 56], cell_color=mismatch)
+    _table(pdf, "Gender Table", [[(h, 1) for h in heads]], rows, [11, 40, 72, 36, 46, 22, 22, 18, 50],
+           cell_color=mismatch, shrink=(8,))
 
 
 def _day(v) -> str:
@@ -1082,28 +1090,31 @@ def _fastp_pages(pdf, plan: Plan):
         cfg = FT.load("exome")
     except Exception:
         pass
-    rows, failing = [], set()
+    rows = []
     for i, s in enumerate(plan.samples, 1):
         fp = plan.fastp.get(s["sample_id"]) or {}
         b, a = fp.get("before") or {}, fp.get("after") or {}
-        rows.append([i, s["sample_id"], s["sample_name"], s["gen_id"],
-                     b.get("reads"), b.get("size"), b.get("q30"), b.get("total"),
-                     a.get("reads"), a.get("size"), a.get("q30"), a.get("total"),
-                     plan.statuses.get("fastp", {}).get(s["sample_id"], "")])
         try:
             res = FT.evaluate(cfg, a) if cfg and a and not _is_ntc(s["sample_id"], s.get("gen_id")) else None
         except Exception:
             res = None
-        if (res and res.get("pass") is False) or _is_fail(rows[-1][12]):
-            failing.add(i - 1)
+        status = plan.statuses.get("fastp", {}).get(s["sample_id"], "")
+        reason = ""
+        if _is_fail(status):  # an Excel from before the Reason column: work it out from the thresholds
+            reason = plan.statuses.get("fastp_reason", {}).get(s["sample_id"]) or FT.explain(cfg, a, res)
+        rows.append([i, s["sample_id"], s["sample_name"], s["gen_id"],
+                     b.get("reads"), b.get("size"), b.get("q30"), b.get("total"),
+                     a.get("reads"), a.get("size"), a.get("q30"), a.get("total"),
+                     status, reason])
     plat = f"{plan.platform} " if plan.platform else ""
-    header = [[(f"{plat}Run-{plan.label} FASTP comparison", 13)],
-              [("", 4), ("BEFORE FASTP", 4), ("AFTER FASTP", 4), ("", 1)],
+    header = [[(f"{plat}Run-{plan.label} FASTP comparison", 14)],
+              [("", 4), ("BEFORE FASTP", 4), ("AFTER FASTP", 4), ("", 2)],
               [(h, 1) for h in ("S_NO", "Sample_ID", "Sample_Name", "Genid") +
-               ("NUMBER OF READS", "SIZE OF READS", "Q30", "TOTAL DATA") * 2 + ("Status",)]]
+               ("NUMBER OF READS", "SIZE OF READS", "Q30", "TOTAL DATA") * 2 + ("Status", "Reason")]]
     _table(pdf, f"RUN {plan.label} Exome FASTP Comparison", header, rows,
-           [9, 33, 38, 30] + [25, 20, 19, 18] * 2 + [44], font_size=6.5, row_h=4.2,
-           cell_color=lambda i, j, row: (200, 30, 30) if i in failing and j >= 8 else None)
+           [8, 28, 34, 28] + [24, 19, 17, 16] * 2 + [32, 46], font_size=6.5, row_h=4.2,
+           cell_color=lambda i, j, row: (200, 30, 30) if _is_fail(row[12]) and j >= 8 else None,
+           shrink=range(14))
 
 
 def _vcf_value(v) -> str:

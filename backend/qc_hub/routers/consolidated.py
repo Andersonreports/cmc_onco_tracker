@@ -118,7 +118,7 @@ def _data(d: models.ConsolidatedDraft) -> dict:
     data.setdefault("tat", {})
     data.setdefault("review", {})
     data.setdefault("status_override", {})  # {sample_id: "PASS" | "FAIL"} chosen by hand in the Checklist
-    data.setdefault("checklist_extra", {})  # {sample_id: {collected_by, received, project_file_status, backup_status}} typed in the Checklist
+    data.setdefault("checklist_extra", {})  # {sample_id: {collected_by, received, project_file_status}} typed in the Checklist
     data.setdefault("done", {})
     data.setdefault("hs_files", [])
     data.setdefault("hs_notes", {})  # {sample_id: {status, review}} typed by hand in the HS Metrics table
@@ -1241,17 +1241,15 @@ def mark_downloaded(db: Session, d: models.ConsolidatedDraft, user: models.User,
 
 
 def _apply_extra(data: dict, sid: str, row: dict):
-    """Checklist Given To / Received By (free text), Project File Status / Backup Status (Yes / No): kept per sample."""
+    """Checklist Given To / Received By (free text), Project File Status (Yes, No or typed text): kept per sample."""
     for field, label in C.CHECKLIST_EXTRA:
         if field not in row:
             continue
         v = re.sub(r"\s+", " ", str(row.get(field) or "").strip())
         if len(v) > 200:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{label} is limited to 200 characters")
-        if field in C.YES_NO_FIELDS and v:
-            v = next((y for y in C.YES_NO if y.lower() == v.lower()), None)
-            if v is None:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{label} must be Yes or No")
+        if field in C.YES_NO_FIELDS:
+            v = next((y for y in C.YES_NO if y.lower() == v.lower()), v)  # "yes" -> "Yes"; other text stays
         mine = data["checklist_extra"].setdefault(sid, {})
         if v:
             mine[field] = v
@@ -1523,13 +1521,13 @@ def restore_samples(run_number: str, body: RemoveSamplesBody, db: Session = Depe
 class UploadStatusBody(BaseModel):
     run_number: str
     sample_id: str
-    status: str  # "uploaded" | "pending" | "hold"
+    status: str  # "uploaded" | "pending"
     reason: str = ""
 
 
 @overview_router.get("/sample-status")
 def list_sample_status(db: Session = Depends(get_db), user: models.User = Depends(readers)):
-    """Every run's samples as Uploaded / Pending / Hold (Post-processing → Sample upload)."""
+    """Every run's samples as Uploaded / Pending (Post-processing → Sample upload)."""
     drafts = {d.run_id: d for d in db.query(models.ConsolidatedDraft).all()}
     out = []
     for run in db.query(models.Run).order_by(models.Run.updated_at.desc()).all():
@@ -1560,13 +1558,20 @@ def list_sample_status(db: Session = Depends(get_db), user: models.User = Depend
 def set_sample_status(body: UploadStatusBody, db: Session = Depends(get_db),
                       user: models.User = Depends(readers)):
     """A tracking label only: it leaves the sample in the build, so it can change after submission."""
-    if body.status not in ("uploaded", "pending", "hold"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Status must be Uploaded, Pending or Hold.")
+    if body.status not in ("uploaded", "pending"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Status must be Uploaded or Pending.")
     d = _draft(db, _run(db, body.run_number))
     data = _data(d)
+    removed = data["removed"].get(body.sample_id)
+    if removed and removed.get("kind") == "pending":
+        # Marked on Sample Info: the status is restored there, but the reason can be written from here.
+        removed["reason"] = body.reason.strip()
+        d.data_json = json.dumps(data)
+        db.commit()
+        return {"status": removed["kind"], "reason": removed["reason"]}
     if body.sample_id not in {s["sample_id"] for s in _samples(d)["samples"]}:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{body.sample_id} is not an active sample of this run.")
-    mark = {"status": body.status, "reason": "" if body.status == "uploaded" else body.reason.strip(),
+    mark = {"status": body.status, "reason": body.reason.strip(),
             "by": user.full_name, "at": datetime.utcnow().isoformat(timespec="seconds") + "Z"}
     data.setdefault("upload_status", {})[body.sample_id] = mark
     d.data_json = json.dumps(data)

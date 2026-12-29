@@ -712,7 +712,7 @@ const BTN =
  * QC Pass / Re-Sequencing change in either place shows in the other immediately and is
  * saved through the existing /sheet/qc endpoint (Primary Team Lead only, as before).
  */
-export default function SamplePreview({ runNumber, role, onDownload }) {
+export default function SamplePreview({ runNumber, role, onDownload, toolbar }) {
   const [sheet, setSheet] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [error, setError] = useState(null);
@@ -1138,6 +1138,7 @@ export default function SamplePreview({ runNumber, role, onDownload }) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {toolbar}
             {hasSampleColumns && (
               <FilterMenu
                 yearOptions={yearOptions}

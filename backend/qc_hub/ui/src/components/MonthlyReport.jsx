@@ -2,11 +2,6 @@ import { useEffect, useState } from "react";
 import { api, downloadMonthlyReport } from "../api";
 import { Alert, Icon, Spinner } from "./ui";
 
-function currentYearMonth() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
-
 function formatDate(iso) {
   const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
@@ -43,16 +38,15 @@ const COLUMNS = [
  * when the file is wrong or a field was left blank.
  */
 export default function MonthlyReport({ user, onViewRun }) {
-  const canDownload = user?.role === "primary_head";
+  const canDownload = ["primary_team", "primary_head", "bioinfo_head"].includes(user?.role);
   const canEdit = user?.role === "primary_head";
-  const [ym, setYm] = useState(currentYearMonth());
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [month, setMonth] = useState(() => new Date().getMonth() + 1); // 0 = every month of the year
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    if (!ym) return;
-    const [year, month] = ym.split("-").map(Number);
     let alive = true;
     setReport(null);
     setError(null);
@@ -63,7 +57,7 @@ export default function MonthlyReport({ user, onViewRun }) {
     return () => {
       alive = false;
     };
-  }, [ym]);
+  }, [year, month]);
 
   async function saveCell(runNumber, field, value) {
     const updatedRow = await api.editMonthlyReportCell(runNumber, field, value);
@@ -82,35 +76,36 @@ export default function MonthlyReport({ user, onViewRun }) {
     });
   }
 
-  const monthLabel = ym
-    ? new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleDateString(undefined, {
-        month: "long",
-        year: "numeric",
-      })
-    : "";
+  const monthLabel = month ? `${MONTHS[month - 1]} ${year}` : String(year);
 
   return (
     <div className="space-y-4">
-      <section className="card overflow-hidden">
+      <section className="card">
         <header className="p-5 pb-4 flex flex-wrap items-center gap-3 border-b border-slate-200">
           <div className="flex-1 min-w-[14rem]">
             <h2 className="text-base font-bold">Monthly consolidated report</h2>
           </div>
           <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
             Month
-            <input
-              type="month"
-              className="field w-auto py-1.5 text-sm"
-              value={ym}
-              onChange={(e) => setYm(e.target.value)}
-            />
+            <select className="field w-36 py-1.5 text-sm" value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+              <option value={0}>All months</option>
+              {MONTHS.map((label, i) => <option key={label} value={i + 1}>{label}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+            Year
+            <select className="field w-24 py-1.5 text-sm" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+              {[0, 1, 2, 3, 4].map((back) => {
+                const y = new Date().getFullYear() - back;
+                return <option key={y} value={y}>{y}</option>;
+              })}
+            </select>
           </label>
           {canDownload && (
             <button
               className="btn-primary py-1.5 px-3 text-xs"
               disabled={!report || report.runs.length === 0 || exporting}
               onClick={async () => {
-                const [year, month] = ym.split("-").map(Number);
                 setExporting(true);
                 try {
                   await downloadMonthlyReport(year, month);
@@ -218,6 +213,9 @@ export default function MonthlyReport({ user, onViewRun }) {
     </div>
   );
 }
+
+const MONTHS = ["January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December"];
 
 /** One table cell — plain text normally, an inline input while being edited.
  * Saves on blur or Enter, cancels on Escape. Only rendered editable for Primary

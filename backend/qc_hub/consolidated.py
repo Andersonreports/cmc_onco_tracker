@@ -951,10 +951,10 @@ def checklist_status(fastp_res, hs_res, hs_rules: bool, has_hs: bool, hs_manual,
     return "FAIL – " + ", ".join(failed) if failed else "PASS"
 
 
-# Hand-entered Checklist columns after Review: (key, header). Project File Status and Backup Status are Yes / No.
+# Hand-entered Checklist columns after Review: (key, header). Project File Status is Yes, No or typed text.
 CHECKLIST_EXTRA = [("collected_by", "Checklist Given To"), ("received", "Received By"),
-                   ("project_file_status", "Project File Status"), ("backup_status", "Backup Status")]
-YES_NO_FIELDS = ("project_file_status", "backup_status")
+                   ("project_file_status", "Project File Status")]
+YES_NO_FIELDS = ("project_file_status",)
 EXTRA_OLD_NAMES = {"collected_by": ("Collected by",), "received": ("Received",), "project_file_status": ("Project file status",)}  # headers of earlier sheets
 YES_NO = ("Yes", "No")
 
@@ -1113,7 +1113,7 @@ def parse_consolidated_workbook(path: str, samples: list[dict]) -> tuple[dict, l
                         sid = by_and.get((text(r[and_c]) or "").lower()) if and_c < len(r) else None
                         v = text(r[c]) if sid and c < len(r) else None
                         if v and field in YES_NO_FIELDS:
-                            v = next((y for y in YES_NO if y.lower() == v.lower()), None)  # anything else is not a Yes / No
+                            v = next((y for y in YES_NO if y.lower() == v.lower()), v)  # "yes" -> "Yes"; other text stays
                         if v:
                             out["checklist_extra"].setdefault(sid, {})[field] = v
 

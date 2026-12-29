@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Alert, Icon, Spinner } from "./ui";
 import SamplePreview from "./SamplePreview";
-import SampleStatusBoard from "./SampleStatusBoard";
+import SampleStatusBoard, { RunSampleStatus } from "./SampleStatusBoard";
 
 /** Post-processing → Sample upload: pick a run, see the same live "Sample information" table as
  *  the run's Preview → Samples tab (one source: the run's uploaded sheet), so the two stay connected. */
@@ -29,7 +29,7 @@ export default function PostSampleUpload({ refreshKey, role }) {
           <h2 className="text-lg font-bold text-slate-900 leading-tight">Sample upload <span className="font-mono text-brand-700">· {run}</span></h2>
         </header>
         <div className="relative h-[calc(100vh-17rem)] min-h-[24rem]">
-          <div className="absolute inset-0"><SamplePreview runNumber={run} role={role} /></div>
+          <div className="absolute inset-0"><SamplePreview runNumber={run} role={role} toolbar={<RunSampleStatus runNumber={run} />} /></div>
         </div>
       </section>
     );

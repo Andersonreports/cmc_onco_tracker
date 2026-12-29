@@ -517,8 +517,8 @@ export async function downloadMonthlyReport(year, month) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  const monthName = new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-  a.download = `Consolidated_${monthName.replace(" ", "_")}.xlsx`;
+  const monthName = month ? new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : `All months ${year}`;
+  a.download = `Consolidated_${monthName.replaceAll(" ", "_")}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

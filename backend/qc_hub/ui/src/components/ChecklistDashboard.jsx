@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { api, downloadChecklistExport, downloadChecklistPdf, downloadChecklistZip, downloadTrackerDashboard } from "../api";
 import { Alert, Icon, Spinner } from "./ui";
 import { BigCard, Block, SmallCard } from "./TotalWorkDone";
-import { CardDialog, SearchDialog, TeamDialog } from "./ChecklistDialogs";
+import { CardDialog, Modal, SearchDialog, TeamDialog } from "./ChecklistDialogs";
 
 export const STATES = [
   { id: "not_started", label: "Not started", tone: "bg-slate-100 text-slate-600", dot: "bg-slate-400" },
@@ -44,6 +44,7 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
   const [picked, setPicked] = useState(() => new Set());
   const [view, setView] = useState("run"); // run | sample
   const [card, setCard] = useState(null); // the count whose samples are listed
+  const [runCard, setRunCard] = useState(null); // the count whose runs are listed
   const [openKey, setOpenKey] = useState(null); // the sample whose details are open
   const [teamOpen, setTeamOpen] = useState(false);
 
@@ -98,7 +99,9 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
   const downloaded = count((s) => s.downloaded);
   const submitted = data.runs.filter((r) => meta[r.run_number]?.submitted).length;
   const runCount = (id) => data.runs.filter(CHIPS.find((c) => c[0] === id)[2]).length;
-  const pick = (id) => () => setFilters((f) => ({ ...f, chip: id }));
+  const runStat = (label, keep) => () => setRunCard({ label, keep });
+  const chipKeep = (id) => CHIPS.find((c) => c[0] === id)[2];
+  const listedRuns = runCard ? data.runs.filter(runCard.keep) : [];
   const onSaved = (s, extra) => {
     setData((d) => ({ ...d, samples: d.samples.map((x) => (keyOf(x) === keyOf(s) ? { ...x, extra } : x)) }));
     load();
@@ -121,22 +124,22 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
         {byRun ? (
           <>
             <div className="stat-grid-lg">
-              <BigCard label="Total runs" art="runs" tone="blue" value={data.runs.length} caption={data.runs.length === 1 ? "run" : "runs"} />
-              <BigCard label="Total checklists" art="samples" tone="violet" value={total} caption={total === 1 ? "sample" : "samples"} />
-              <SmallCard label="Submitted" icon="pass" tone="teal" value={submitted} note={`${data.runs.length - submitted} not submitted yet`} />
+              <BigCard label="Total runs" onOpen={runStat("Total runs", () => true)} art="runs" tone="blue" value={data.runs.length} caption={data.runs.length === 1 ? "run" : "runs"} />
+              <BigCard label="Total checklists" onOpen={stat("Total checklists", () => true)} art="samples" tone="violet" value={total} caption={total === 1 ? "sample" : "samples"} />
+              <SmallCard label="Submitted" noun="runs" onOpen={runStat("Submitted runs", (r) => meta[r.run_number]?.submitted)} icon="pass" tone="teal" value={submitted} note={`${data.runs.length - submitted} not submitted yet`} />
               <SmallCard label="Samples failed QC" onOpen={stat("Samples failed QC", (s) => s.qc === "FAIL")} icon="fail" tone="red" value={count((s) => s.qc === "FAIL")} note={`${count((s) => s.qc === "PASS")} passed`} />
             </div>
             <div className="stat-grid-sm">
-              <SmallCard label="Not started" noun="runs" onOpen={pick("not_started")} icon="layers" tone="slate" value={runCount("not_started")} note="No step filled in" />
-              <SmallCard label="In progress" noun="runs" onOpen={pick("in_progress")} icon="users" tone="teal" value={runCount("in_progress")} note="Partly filled in" />
-              <SmallCard label="Complete" noun="runs" onOpen={pick("complete")} icon="pass" tone="green" value={runCount("complete")} note="Every step filled in" />
-              <SmallCard label="Has fails" noun="runs" onOpen={pick("fails")} icon="fail" tone="red" value={runCount("fails")} note="Runs with a failed sample" />
+              <SmallCard label="Not started" noun="runs" onOpen={runStat("Not started", chipKeep("not_started"))} icon="layers" tone="slate" value={runCount("not_started")} note="No step filled in" />
+              <SmallCard label="In progress" noun="runs" onOpen={runStat("In progress", chipKeep("in_progress"))} icon="users" tone="teal" value={runCount("in_progress")} note="Partly filled in" />
+              <SmallCard label="Complete" noun="runs" onOpen={runStat("Complete", chipKeep("complete"))} icon="pass" tone="green" value={runCount("complete")} note="Every step filled in" />
+              <SmallCard label="Has fails" noun="runs" onOpen={runStat("Has fails", chipKeep("fails"))} icon="fail" tone="red" value={runCount("fails")} note="Runs with a failed sample" />
             </div>
           </>
         ) : (
           <>
             <div className="stat-grid-lg">
-              <BigCard label="Total checklists" art="samples" tone="violet" value={total} caption={total === 1 ? "sample" : "samples"} />
+              <BigCard label="Total checklists" onOpen={stat("Total checklists", () => true)} art="samples" tone="violet" value={total} caption={total === 1 ? "sample" : "samples"} />
               <SmallCard label="Downloaded" onOpen={stat("Downloaded", (s) => s.downloaded)} icon="layers" tone="blue" value={downloaded} note={`${total - downloaded} not downloaded yet`} />
               <SmallCard label="Assigned to QA" onOpen={stat("Assigned to QA", (s) => s.extra.collected_by)} icon="users" tone="teal" value={given} note={`${total - given} not given yet`} />
             </div>
@@ -156,7 +159,7 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
               className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-brand-500" />
           </label>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs" onClick={() => setTeamOpen(true)} title="The names suggested while typing"><Icon name="users" size={14} /> Team members</button>
+            <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs" onClick={() => setTeamOpen(true)} title="The names in the dropdowns"><Icon name="users" size={14} /> Team members</button>
             {byRun && (
               <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs whitespace-nowrap" disabled={!!busy || !shownPicked.length}
                 title="The checklist PDFs of the ticked runs, in one ZIP"
@@ -203,10 +206,19 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
         )}
       </Block>
 
-      <datalist id="tracker-team">{data.team.map((n) => <option key={n} value={n} />)}</datalist>
 
+      {runCard && (
+        <Modal wide expandable title={runCard.label} onClose={() => setRunCard(null)}
+          subtitle={`${listedRuns.length} run${listedRuns.length === 1 ? "" : "s"}${listedRuns.length ? " · open one to see its checklists" : ""}`}>
+          {listedRuns.length === 0
+            ? <p className="p-10 text-center text-sm text-slate-500">No run here yet.</p>
+            : <RunTable runs={listedRuns} meta={meta} found={{}} busy={busy} onOpen={onOpen}
+                onPdf={(rn) => run(`p:${rn}`, () => downloadChecklistPdf(rn, null))}
+                onExcel={(rn) => run(`x:${rn}`, () => downloadChecklistExport({ [rn]: null }))} />}
+        </Modal>
+      )}
       {card && <CardDialog card={card} samples={all} labels={data.extra_labels} onOpen={(s) => setOpenKey(keyOf(s))} onClose={() => { if (!opened) setCard(null); }} />}
-      {opened && <SearchDialog searched={[opened.anderson_id || opened.sample_id]} matches={[opened]} labels={data.extra_labels} onSaved={onSaved} onClose={() => setOpenKey(null)} />}
+      {opened && <SearchDialog searched={[opened.anderson_id || opened.sample_id]} matches={[opened]} labels={data.extra_labels} team={data.team} onSaved={onSaved} onClose={() => setOpenKey(null)} />}
       {teamOpen && <TeamDialog team={data.team} onClose={() => setTeamOpen(false)} onSaved={(team) => setData((d) => ({ ...d, team }))} />}
     </div>
   );
@@ -214,9 +226,9 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
 
 /** One row per run: what it is, how far it is filled in, and its downloads. */
 function RunTable({ runs, meta, found, busy, picked, allPicked, onToggle, onToggleAll, onOpen, onPdf, onExcel }) {
-  const icon = (key, title, name, click) => (
-    <button type="button" className="btn-ghost !p-1.5" title={title} aria-label={title} disabled={!!busy} onClick={(e) => { e.stopPropagation(); click(); }}>
-      {busy === key ? <Spinner /> : <Icon name={name} size={15} />}
+  const download = (key, title, name, label, click) => (
+    <button type="button" className="btn-ghost !py-1.5 !px-2.5 text-xs whitespace-nowrap" title={title} aria-label={title} disabled={!!busy} onClick={(e) => { e.stopPropagation(); click(); }}>
+      {busy === key ? <Spinner /> : <Icon name={name} size={14} />} {label}
     </button>
   );
   const th = "px-2 py-2 font-semibold whitespace-nowrap";
@@ -224,7 +236,7 @@ function RunTable({ runs, meta, found, busy, picked, allPicked, onToggle, onTogg
     <table className="w-full text-sm">
       <thead className="sticky top-0 z-10 bg-slate-50 text-[0.7rem] uppercase tracking-wide text-slate-500">
         <tr>
-          <th className="pl-4 py-2.5 w-8 border-b border-slate-200"><input type="checkbox" className={CHECKBOX} checked={allPicked} onChange={onToggleAll} aria-label="Select all runs shown" /></th>
+          <th className="pl-4 py-2.5 w-8 border-b border-slate-200">{picked && <input type="checkbox" className={CHECKBOX} checked={allPicked} onChange={onToggleAll} aria-label="Select all runs shown" />}</th>
           <th className={`${th} text-left border-b border-slate-200`}>Run</th>
           <th className={`${th} text-left border-b border-slate-200 w-2/5`}>Filled in</th>
           <th className={`${th} pr-4 text-right border-b border-slate-200`}>Actions</th>
@@ -237,7 +249,7 @@ function RunTable({ runs, meta, found, busy, picked, allPicked, onToggle, onTogg
           return (
             <Fragment key={rn}>
               <tr className="cursor-pointer hover:bg-slate-50" onClick={() => onOpen(rn)}>
-                <td className="pl-4 py-2.5"><input type="checkbox" className={CHECKBOX} checked={picked.has(rn)} onChange={() => onToggle(rn)} onClick={(e) => e.stopPropagation()} aria-label={`Select ${rn}`} /></td>
+                <td className="pl-4 py-2.5">{picked && <input type="checkbox" className={CHECKBOX} checked={picked.has(rn)} onChange={() => onToggle(rn)} onClick={(e) => e.stopPropagation()} aria-label={`Select ${rn}`} />}</td>
                 <td className="px-2 py-2.5 whitespace-nowrap">
                   <div className="flex items-center gap-2">
                     <span className="rounded-md bg-teal-700 text-white font-mono font-bold text-xs px-2 py-0.5">{rn}</span>
@@ -261,8 +273,8 @@ function RunTable({ runs, meta, found, busy, picked, allPicked, onToggle, onTogg
                 </td>
                 <td className="pl-2 pr-4 py-2.5">
                   <div className="flex items-center justify-end gap-1">
-                    {icon(`p:${rn}`, `Download the checklists of ${rn} (PDF)`, "file", () => onPdf(rn))}
-                    {icon(`x:${rn}`, `Export ${rn} to Excel`, "table", () => onExcel(rn))}
+                    {download(`p:${rn}`, `Download the checklists of ${rn} (PDF)`, "file", "PDF", () => onPdf(rn))}
+                    {download(`x:${rn}`, `Export ${rn} to Excel`, "table", "Excel", () => onExcel(rn))}
                     <button type="button" className="btn-primary !py-1.5 !px-2.5 text-xs whitespace-nowrap" aria-label={`Open ${rn}`} onClick={(e) => { e.stopPropagation(); onOpen(rn); }}>Open <Icon name="chevronRight" size={13} /></button>
                   </div>
                 </td>

@@ -436,7 +436,7 @@ function Automation({ runNumber, sample0, view, dirty, save, saving, setView, se
             )}
             {preview && (
               <Modal fill expandable title="Checklist preview" subtitle={preview.id} onClose={() => setPreview(null)}>
-                <iframe title={`Checklist of ${preview.id}`} src={`${preview.url}#navpanes=0&view=FitH`} className="block w-full h-full border-0 bg-slate-100" />
+                <iframe title={`Checklist of ${preview.id}`} src={`${preview.url}#navpanes=0&view=Fit`} className="block w-full h-full border-0 bg-slate-100" />
               </Modal>
             )}
             {form && (

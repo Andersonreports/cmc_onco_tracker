@@ -244,6 +244,12 @@ def _rows_for_month(db: Session, year: int, month: int) -> list[dict]:
     return rows
 
 
+def _year_rows(db: Session, year: int) -> list[tuple[int, list[dict]]]:
+    """(month, rows) for each month of the year that has rows (month 0 in the two endpoints)."""
+    _validate_month(year, 1)
+    return [(m, rows) for m in range(1, 13) if (rows := _rows_for_month(db, year, m))]
+
+
 @router.get("/monthly", response_model=schemas.MonthlyReportOut)
 def monthly_report(
     year: int, month: int,
@@ -253,8 +259,11 @@ def monthly_report(
     consolidated Excel, each row read straight from its "summary" tab, with any
     of Primary Team Lead's own corrections applied on top — the preview behind
     the "consolidate by month" picker."""
-    _validate_month(year, month)
-    rows = _rows_for_month(db, year, month)
+    if month:
+        _validate_month(year, month)
+        rows = _rows_for_month(db, year, month)
+    else:
+        rows = [r for _, month_rows in _year_rows(db, year) for r in month_rows]
     return {"year": year, "month": month, "runs": rows, "totals": _totals(rows)}
 
 
@@ -295,23 +304,10 @@ def edit_monthly_report_cell(
     return _row_for_run(db, run, override)
 
 
-@router.get("/monthly/export.xlsx")
-def monthly_report_export(
-    year: int, month: int,
-    db: Session = Depends(get_db), _user: models.User = Depends(require_role("primary_head")),
-):
-    """The same table as /monthly, laid out exactly like the reference format, as a
-    downloadable .xlsx — Primary Team Lead only; everyone else can view the table
-    but not download it."""
-    _validate_month(year, month)
-    rows = _rows_for_month(db, year, month)
+def _month_sheet(wb, title: str, first_day: datetime, rows: list[dict]):
     totals = _totals(rows)
-    month_label = datetime(year, month, 1).strftime("%B %Y")
-
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Summary"
-    ws.append([f"primary & Secondary update -  {month_label}"])
+    ws = wb.create_sheet(title)
+    ws.append([f"primary & Secondary update -  {first_day.strftime('%B %Y')}"])
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(TITLE))
     ws.append(list(TITLE))
     for i, row in enumerate(rows, start=1):
@@ -334,10 +330,31 @@ def monthly_report_export(
         None, None, None, None,
     ])
 
+
+@router.get("/monthly/export.xlsx")
+def monthly_report_export(
+    year: int, month: int,
+    db: Session = Depends(get_db), _user: models.User = Depends(require_role("primary_team", "primary_head", "bioinfo_head")),
+):
+    """The same table as /monthly, laid out exactly like the reference format, as a
+    downloadable .xlsx."""
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    if month:
+        _validate_month(year, month)
+        _month_sheet(wb, "Summary", datetime(year, month, 1), _rows_for_month(db, year, month))
+        filename = f"Consolidated_{datetime(year, month, 1).strftime('%B_%Y')}.xlsx"
+    else:
+        months = _year_rows(db, year)
+        for m, rows in months:
+            _month_sheet(wb, datetime(year, m, 1).strftime("%b %Y"), datetime(year, m, 1), rows)
+        if not months:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No runs to export")
+        filename = f"Consolidated_All_months_{year}.xlsx"
+
     buf = BytesIO()
     wb.save(buf)
     buf.seek(0)
-    filename = f"Consolidated_{datetime(year, month, 1).strftime('%B_%Y')}.xlsx"
     save_export(buf.getvalue(), filename)
     return StreamingResponse(
         buf,
