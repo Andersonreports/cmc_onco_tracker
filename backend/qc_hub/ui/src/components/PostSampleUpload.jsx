@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Alert, Icon, Spinner } from "./ui";
 import SamplePreview from "./SamplePreview";
+import SampleStatusBoard from "./SampleStatusBoard";
 
 /** Post-processing → Sample upload: pick a run, see the same live "Sample information" table as
  *  the run's Preview → Samples tab (one source: the run's uploaded sheet), so the two stay connected. */
@@ -35,6 +36,8 @@ export default function PostSampleUpload({ refreshKey, role }) {
   }
 
   return (
+    <div className="space-y-4">
+    <SampleStatusBoard refreshKey={refreshKey} />
     <section className="card overflow-hidden">
       <header className="p-4 sm:p-5 flex flex-wrap items-center gap-3 border-b border-slate-200">
         <p className="flex-1 min-w-[10rem] text-sm text-slate-600">Sample details per run: the same table as the run's Preview → Samples.</p>
@@ -64,5 +67,6 @@ export default function PostSampleUpload({ refreshKey, role }) {
         </ul>
       )}
     </section>
+    </div>
   );
 }

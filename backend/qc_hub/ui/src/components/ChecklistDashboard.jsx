@@ -95,7 +95,6 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
   const count = (keep) => all.filter(keep).length;
   const total = all.length;
   const given = count((s) => s.extra.collected_by), received = count((s) => s.extra.received);
-  const bkYes = count((s) => s.extra.backup_status === "Yes");
   const downloaded = count((s) => s.downloaded);
   const submitted = data.runs.filter((r) => meta[r.run_number]?.submitted).length;
   const runCount = (id) => data.runs.filter(CHIPS.find((c) => c[0] === id)[2]).length;
@@ -142,9 +141,8 @@ export default function ChecklistDashboard({ refreshKey, filters, setFilters, on
               <SmallCard label="Assigned to QA" onOpen={stat("Assigned to QA", (s) => s.extra.collected_by)} icon="users" tone="teal" value={given} note={`${total - given} not given yet`} />
             </div>
             <div className="stat-grid-sm">
-              <SmallCard label="Checklists received" onOpen={stat("Checklists received", (s) => s.extra.received)} icon="pass" tone="green" value={received} note={`${total - received} not received yet`} />
-              <SmallCard label="Project file backed up" onOpen={stat("Project file backed up", (s) => s.extra.backup_status === "Yes")} icon="pass" tone="green" value={bkYes} note="Backup Status is Yes" />
-              <SmallCard label="Pending to backup" onOpen={stat("Pending to backup", (s) => s.extra.backup_status !== "Yes")} icon="layers" tone="slate" value={total - bkYes} note="Not backed up yet" />
+              <SmallCard label="Checklists received" onOpen={stat("Checklists received", (s) => s.extra.received)} icon="pass" tone="green" value={received} note={`of ${total} checklists`} />
+              <SmallCard label="Checklist not received" onOpen={stat("Checklist not received", (s) => !s.extra.received)} icon="fail" tone="red" value={total - received} note="Open to see the list" />
             </div>
           </>
         )}
@@ -300,7 +298,7 @@ function SampleTable({ samples, onDetails, onForm }) {
   return (
     <table className="w-full text-sm">
       <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
-        <tr>{["Run", "Anderson ID", "Gen ID", "QC", "Downloaded", "Assigned to QA", "Checklist", "Project file backup", ""].map((h) => <th key={h} className="px-3 py-2.5 font-semibold">{h}</th>)}</tr>
+        <tr>{["Run", "Anderson ID", "Gen ID", "QC", "Downloaded", "Assigned to QA", "Checklist", "Checklist not received", ""].map((h) => <th key={h} className="px-3 py-2.5 font-semibold">{h}</th>)}</tr>
       </thead>
       <tbody className="divide-y divide-slate-100">
         {samples.map((s) => (
@@ -316,10 +314,8 @@ function SampleTable({ samples, onDetails, onForm }) {
             <td className="px-3 py-2 text-slate-700">{s.extra.collected_by || "—"}</td>
             <td className="px-3 py-2">{s.extra.received
               ? <><span className={`${PILL} bg-emerald-50 text-emerald-700`}>Received</span><div className="text-xs text-slate-400">{s.extra.received}</div></>
-              : <span className={`${PILL} bg-amber-50 text-amber-700`}>Not received</span>}</td>
-            <td className="px-3 py-2">{s.extra.backup_status === "Yes"
-              ? <span className={`${PILL} bg-emerald-50 text-emerald-700`}>Backed up</span>
-              : <span className={`${PILL} bg-amber-50 text-amber-700`}>Pending</span>}</td>
+              : "—"}</td>
+            <td className="px-3 py-2">{s.extra.received ? "—" : <span className={`${PILL} bg-amber-50 text-amber-700`}>Not received</span>}</td>
             <td className="px-3 py-2 text-right">
               <button type="button" className="btn-ghost !py-1 !px-2 text-xs whitespace-nowrap" title="Open this sample's checklist form" onClick={(e) => { e.stopPropagation(); onForm(s); }}>
                 <Icon name="file" size={13} /> Form

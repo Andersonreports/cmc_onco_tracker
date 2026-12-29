@@ -24,7 +24,7 @@ from .. import tat_sheet as TS
 from ..config import org_data_dir
 from ..database import get_db
 from ..shared_export import save_export
-from ..tenancy import current_org
+from ..tenancy import DEFAULT_ORG, current_org
 from . import consolidated as CR
 
 router = APIRouter(prefix="/api/runs/{run_number}/consolidated/checklist-tracker", tags=["checklist-tracker"])
@@ -260,7 +260,7 @@ def _pdf(db: Session, user: models.User, run: models.Run, d: models.Consolidated
     forms = _forms(run, d, sample_ids)
     if not forms:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No samples to print")
-    pdf = T.build_pdf(list(forms.values()))
+    pdf = T.build_pdf(list(forms.values()), letterhead=current_org.get() == DEFAULT_ORG)  # Anderson's paper only
     first = next(iter(forms.values()))
     stem = first["anderson_id"] if len(forms) == 1 and first["anderson_id"] else first["run_no"] or run.run_number
     name = re.sub(r'[\\/:*?"<>|]+', "_", f"{stem} - Checklist").strip() + ".pdf"
@@ -451,20 +451,18 @@ def export_checklists(body: ExportBody, db: Session = Depends(get_db), user: mod
     return Response(data, media_type=CR.XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-OVERVIEW_HEAD = ["Run", "Total Checklists", "Downloaded", "Assigned to QA", "Checklist Received", "Checklist Not Received",
-                 "Project File Backed Up", "Project File Pending to Backup"]
+OVERVIEW_HEAD = ["Run", "Total Checklists", "Downloaded", "Assigned to QA", "Checklist Received", "Checklist Not Received"]
 
 
 def _overview_row(run_number: str, rows: List[dict]) -> list:
     total = len(rows)
     received = sum(bool(r["extra"].get("received")) for r in rows)
-    backed_up = sum(r["extra"].get("backup_status") == "Yes" for r in rows)
     return [run_number, total, sum(bool(r["downloaded"]) for r in rows), sum(bool(r["extra"].get("collected_by")) for r in rows),
-            received, total - received, backed_up, total - backed_up]
+            received, total - received]
 
 
 SAMPLE_HEAD = (["Run", "Anderson ID", "Gen ID", "Sample Name", "Test", "QC Status", "Downloaded", "Downloaded on", "Downloaded by",
-                "Assigned to QA", "Checklist Received", "Received By", "Project File Status", "Project File Backup"]
+                "Assigned to QA", "Checklist Received", "Received By", "Project File Status"]
                + [lbl for _, lbl, _ in T.PEOPLE])
 
 
@@ -474,7 +472,7 @@ def _sample_row(run_number: str, r: dict) -> list:
         run_number, r["anderson_id"], r["gen_id"], r["sample_name"], r["test"], _qc(r["status"]),
         "Yes" if got else "No", got.get("on") or "", got.get("by") or "", x.get("collected_by") or "",
         "Received" if x.get("received") else "Not received", x.get("received") or "",
-        x.get("project_file_status") or "", "Backed up" if x.get("backup_status") == "Yes" else "Pending",
+        x.get("project_file_status") or "",
     ] + [r["values"].get(k) or "" for k in T.PEOPLE_KEYS]
 
 

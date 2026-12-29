@@ -1518,6 +1518,62 @@ def restore_samples(run_number: str, body: RemoveSamplesBody, db: Session = Depe
     return _state(run, d)
 
 
+# --------------------------------------------------------------------------- sample upload status
+
+class UploadStatusBody(BaseModel):
+    run_number: str
+    sample_id: str
+    status: str  # "uploaded" | "pending" | "hold"
+    reason: str = ""
+
+
+@overview_router.get("/sample-status")
+def list_sample_status(db: Session = Depends(get_db), user: models.User = Depends(readers)):
+    """Every run's samples as Uploaded / Pending / Hold (Post-processing → Sample upload)."""
+    drafts = {d.run_id: d for d in db.query(models.ConsolidatedDraft).all()}
+    out = []
+    for run in db.query(models.Run).order_by(models.Run.updated_at.desc()).all():
+        d = drafts.get(run.id)
+        if not d and STAGE_INDEX[run.current_stage] <= STAGE_INDEX["excel_uploaded"]:
+            d = _adopt_raw_attachment(db, run)
+        if not d:
+            continue
+        data = _data(d)
+        for s in _all_samples(d)["samples"]:
+            sid = s["sample_id"]
+            removed = data["removed"].get(sid)
+            # Cancelled and plainly removed samples are no longer part of the run.
+            if removed and removed.get("kind") != "pending":
+                continue
+            mark = removed or (data.get("upload_status") or {}).get(sid) or {}
+            out.append({
+                "run_number": run.run_number, "sample_id": sid, "sample_name": s.get("sample_name") or "",
+                "anderson_id": s.get("anderson_id") or "",
+                "status": "pending" if removed else mark.get("status", "uploaded"),
+                "reason": mark.get("reason") or "", "by": mark.get("by") or "", "at": mark.get("at") or "",
+                "locked": bool(removed),  # marked Pending on Sample Info: restored there
+            })
+    return out
+
+
+@overview_router.put("/sample-status")
+def set_sample_status(body: UploadStatusBody, db: Session = Depends(get_db),
+                      user: models.User = Depends(readers)):
+    """A tracking label only: it leaves the sample in the build, so it can change after submission."""
+    if body.status not in ("uploaded", "pending", "hold"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Status must be Uploaded, Pending or Hold.")
+    d = _draft(db, _run(db, body.run_number))
+    data = _data(d)
+    if body.sample_id not in {s["sample_id"] for s in _samples(d)["samples"]}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{body.sample_id} is not an active sample of this run.")
+    mark = {"status": body.status, "reason": "" if body.status == "uploaded" else body.reason.strip(),
+            "by": user.full_name, "at": datetime.utcnow().isoformat(timespec="seconds") + "Z"}
+    data.setdefault("upload_status", {})[body.sample_id] = mark
+    d.data_json = json.dumps(data)
+    db.commit()
+    return mark
+
+
 # --------------------------------------------------------------------------- generate / submit
 
 @router.get("/preview")

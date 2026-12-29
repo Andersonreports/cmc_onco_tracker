@@ -13,7 +13,9 @@ goes through tertiary analysis. Two things live here:
 Nothing here invents a value: a field with no source stays blank.
 """
 import re
+from contextlib import contextmanager
 from datetime import date
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from fpdf import FPDF
@@ -171,12 +173,34 @@ def _t(v) -> str:
     return s.encode("latin-1", "replace").decode("latin-1")
 
 
+# The letterhead's top and bottom bands, cut from the A4 report sheet, and their heights on an A4 page (pt).
+ASSETS = Path(__file__).parent / "assets"
+HEADER, HEADER_H = ASSETS / "checklist_header.png", 82.8
+FOOTER, FOOTER_H = ASSETS / "checklist_footer.png", 49.9
+
+
 class _Form(FPDF):
-    def __init__(self):
-        super().__init__(orientation="P", unit="pt", format="Letter")
+    def __init__(self, letterhead: bool):
+        super().__init__(orientation="P", unit="pt", format="A4" if letterhead else "Letter")
+        self.letterhead = letterhead
         self.set_auto_page_break(False)
         self.set_margins(L, 24, 612 - R)
         self.set_line_width(0.6)
+
+    def header(self):  # FPDF calls this on every new page
+        if self.letterhead:
+            self.image(str(HEADER), x=0, y=0, w=self.w, h=HEADER_H)
+            self.image(str(FOOTER), x=0, y=self.h - FOOTER_H, w=self.w, h=FOOTER_H)
+
+    @contextmanager
+    def body(self):
+        """The form is laid out for a Letter page; on the letterhead it is moved as a whole, centred between the bands."""
+        if not self.letterhead:
+            yield
+            return
+        with self.local_context():
+            self._out(f"1 0 0 1 {(self.w - L - R) / 2:.2f} {-(HEADER_H - 20):.2f} cm")  # PDF y runs upwards
+            yield
 
     # a cell with a border, text fitted by shrinking the font
     def box(self, x, y, w, h, text="", bold=False, size=8.5, align="L", border=True, italic=False):
@@ -269,7 +293,6 @@ class _Form(FPDF):
 
 
 def _page1(pdf: _Form, f: dict):
-    pdf.add_page()
     pdf.sample_header(f)
     y = 55.0
     pdf.box(L, y, R - L, 19, "NGS Data  Analysis (WGS / WES / Mito)", bold=True, size=11, align="C")
@@ -370,7 +393,6 @@ def _page1(pdf: _Form, f: dict):
 
 
 def _page2(pdf: _Form, f: dict):
-    pdf.add_page()
     pdf.sample_header(f)
     xs = [22, 174, 215, 296, 335, 396, 447, 585]
     xs[0] = L
@@ -389,13 +411,15 @@ def _page2(pdf: _Form, f: dict):
     pdf.line(L, top + 44, R, top + 44)
 
 
-def build_pdf(forms: List[dict]) -> bytes:
+def build_pdf(forms: List[dict], letterhead: bool = True) -> bytes:
     """One two-page form per sample (page 1 filled in, page 2 the blank variants grid)."""
-    pdf = _Form()
+    pdf = _Form(letterhead)
     pdf.set_title("Checklist")
     for f in forms:
-        _page1(pdf, f)
-        _page2(pdf, f)
+        for page in (_page1, _page2):
+            pdf.add_page()
+            with pdf.body():
+                page(pdf, f)
     return bytes(pdf.output())
 
 

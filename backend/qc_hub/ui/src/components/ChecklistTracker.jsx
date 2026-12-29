@@ -98,11 +98,6 @@ export function TrackerRun({ runNumber, tab0 = "tracker", sample0, onBack, backL
   );
 }
 
-function csvCell(v) {
-  const s = String(v ?? "");
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
 function TrackerTable({ view, val, setVal, edits, setEdits, busy, upload, uploaded, dismissUpload }) {
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -123,14 +118,15 @@ function TrackerTable({ view, val, setVal, edits, setEdits, busy, upload, upload
   };
   const groups = view.groups.map((g) => ({ name: g, cols: view.people.filter((p) => p.group === g) }));
 
-  // The sheet as CSV: a ready-made input for the Excel upload (and handy to share).
-  const downloadCsv = () => {
+  // The sheet as Excel: a ready-made input for the Excel upload (and handy to share).
+  const downloadSheet = async () => {
+    const XLSX = await import("xlsx");
     const head = ["Anderson ID", "Sample Name", ...UPLOAD_FIELDS.map((f) => f[1])];
-    const lines = [head, ...view.rows.map((r) => [r.anderson_id, r.sample_name, ...UPLOAD_FIELDS.map(([k]) => r.values[k])])];
-    const url = URL.createObjectURL(new Blob(["\ufeff" + lines.map((l) => l.map(csvCell).join(",")).join("\n")], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = `${view.run_number} - checklist dates.csv`;
-    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    const sheet = XLSX.utils.aoa_to_sheet([head, ...view.rows.map((r) => [r.anderson_id, r.sample_name, ...UPLOAD_FIELDS.map(([k]) => r.values[k] || "")])]);
+    sheet["!cols"] = head.map((h, i) => ({ wch: i === 1 ? 32 : Math.max(h.length + 2, 16) }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, "Checklist dates");
+    XLSX.writeFile(book, `${view.run_number} - checklist dates.xlsx`);
   };
 
   return (
@@ -152,14 +148,14 @@ function TrackerTable({ view, val, setVal, edits, setEdits, busy, upload, upload
         </div>
       </div>
 
-      {/* Excel / CSV with the four dates-and-results columns */}
+      {/* Upload of the four dates-and-results columns */}
       <div {...dropProps} className={`rounded-xl border border-dashed px-4 py-3 flex flex-wrap items-center gap-3 transition-colors ${over ? "border-brand-500 bg-brand-50" : "border-slate-300 bg-slate-50/60"}`}>
         <span className="w-9 h-9 shrink-0 grid place-items-center rounded-lg bg-white text-brand-700 ring-1 ring-slate-200"><Icon name="upload" size={17} /></span>
         <div className="flex-1 min-w-[14rem]">
           <p className="text-sm font-semibold text-slate-800">Upload an Excel with the dates and results</p>
           <p className="text-xs text-slate-500">Columns: Anderson ID (or Gen_ID), {UPLOAD_FIELDS.map((f) => f[1]).join(", ")}. Blank cells change nothing.</p>
         </div>
-        <button className="btn-ghost !py-1 !px-3 text-xs" onClick={downloadCsv} title="A sheet with every sample and the current values, to fill in and upload"><Icon name="download" size={14} /> Sheet to fill in</button>
+        <button className="btn-ghost !py-1 !px-3 text-xs" onClick={downloadSheet} title="An Excel with every sample and the current values, to fill in and upload"><Icon name="download" size={14} /> Sheet to fill in</button>
         <button className="btn-primary !py-1 !px-3 text-xs" disabled={!!busy} onClick={() => input.current?.click()}>
           {busy === "upload" ? <Spinner /> : <Icon name="upload" size={14} />} Upload Excel
         </button>

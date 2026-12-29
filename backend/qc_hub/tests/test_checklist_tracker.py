@@ -221,12 +221,12 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(wb.sheetnames, ["Run view", "Sample view"])
         head, run, total = list(wb["Run view"].iter_rows(values_only=True))
         self.assertEqual(list(head), TR.OVERVIEW_HEAD)
-        self.assertEqual(run[1:], (2, 1, 0, 0, 2, 0, 2))
+        self.assertEqual(run[1:], (2, 1, 0, 0, 2))
         first = list(wb["Sample view"].iter_rows(values_only=True))
         self.assertEqual(dict(zip(first[0], first[1]))["Downloaded"], "Yes")
 
     def test_a_count_list_exports_only_its_samples_without_marking_them_downloaded(self):
-        resp = TR.export_list(TR.ListBody(title="Pending to backup", selection={"R1": [B[0]]}), db=self.db, user=self.user)
+        resp = TR.export_list(TR.ListBody(title="Checklist not received", selection={"R1": [B[0]]}), db=self.db, user=self.user)
         rows = list(openpyxl.load_workbook(io.BytesIO(resp.body))["Samples"].iter_rows(values_only=True))
         self.assertEqual([r[1] for r in rows[1:]], ["AND002"])
         self.assertIsNone(self.get()["rows"][1]["downloaded"])

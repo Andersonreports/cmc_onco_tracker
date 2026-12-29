@@ -298,6 +298,8 @@ export const api = {
     return request(`/api/runs/${encodeURIComponent(run)}/consolidated/standard-al`, { method: "POST", form });
   },
   consolidatedRuns: () => request("/api/consolidated/runs"),
+  sampleStatus: () => request("/api/consolidated/sample-status"),
+  setSampleStatus: (body) => request("/api/consolidated/sample-status", { method: "PUT", json: body }),
   fastpThresholds: {
     get: (analysis) => request(`/api/consolidated/fastp-thresholds/${encodeURIComponent(analysis)}`),
     save: (analysis, config) => request(`/api/consolidated/fastp-thresholds/${encodeURIComponent(analysis)}`, { method: "PUT", json: { config } }),
