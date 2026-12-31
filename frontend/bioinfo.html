@@ -211,9 +211,10 @@
 
     .grid {
       flex: 1;
-      display: grid;
-      align-content: start;
-      grid-template-columns: repeat(3, 1fr);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-content: flex-start;
       gap: 20px;
       max-width: 1360px;
       width: 100%;
@@ -226,6 +227,8 @@
       --card-icon-bg: rgba(19, 78, 74, 0.10);
       --card-underline: var(--teal);
       position: relative;
+      /* four across; a row that is not full stays centred */
+      flex: 0 0 calc((100% - 60px) / 4);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -235,7 +238,7 @@
       -webkit-backdrop-filter: blur(16px) saturate(160%);
       border: 1px solid var(--card-border);
       border-radius: 22px;
-      padding: 40px 32px 34px;
+      padding: 40px 24px 34px;
       text-decoration: none;
       color: inherit;
       box-shadow: 0 10px 34px rgba(30, 41, 59, 0.10);
@@ -303,6 +306,7 @@
       color: var(--muted-text);
       line-height: 1.65;
       max-width: 320px;
+      margin-bottom: 24px;
     }
 
     .badge {
@@ -313,7 +317,7 @@
       font-weight: 600;
       padding: 7px 16px;
       border-radius: 999px;
-      margin-top: 24px;
+      margin-top: auto;
     }
 
     .badge [data-lucide] {
@@ -331,8 +335,8 @@
       color: var(--live-text);
     }
 
-    @media (max-width: 900px) {
-      .grid { grid-template-columns: 1fr; }
+    @media (max-width: 1180px) {
+      .card { flex-basis: calc((100% - 20px) / 2); }
     }
 
     @media (max-width: 600px) {
@@ -342,6 +346,7 @@
       .backbar { padding: 22px 18px 0; }
       .hero { padding: 40px 18px 8px; }
       .grid { padding: 40px 18px 56px; }
+      .card { flex-basis: 100%; }
     }
   </style>
 </head>
