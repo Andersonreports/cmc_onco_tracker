@@ -351,3 +351,10 @@ tbody td { padding: 7px 10px; font-size: 11px; vertical-align: top; border-right
 .selbar button { padding: 4px 10px; font-size: 12px; }
 .selbar button[data-a=clear] { margin-left: auto; }
 @media print { .gtable .ck, .selbar { display: none !important; } }
+
+/* Inside the Clinical History Tracker's tab the tracker's own header is on screen,
+   so this one is kept for printed reports only. */
+@media screen {
+  body.embed .report-header { display: none; }
+  body.embed .tabs { margin-top: 14px; }
+}

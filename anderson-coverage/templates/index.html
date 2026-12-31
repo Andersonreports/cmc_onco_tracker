@@ -6,7 +6,7 @@
 <link rel="icon" href="static/anderson.png">
 <link rel="stylesheet" href="static/app.css">
 </head>
-<body>
+<body{% if not parent_url %} class="embed"{% endif %}>
 <div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
 <div class="report-header">
   <div class="wrap hdr-inner">
@@ -54,6 +54,7 @@
         <code class="ex">NM_007294.4</code>
         <code class="ex">rs6265</code>
         · or check a whole clinical panel in the <b>Panel coverage</b> tab.
+        {% if not parent_url %}· Genome build: <b>{{ build }}</b>{% endif %}
       </div>
       <div class="samplebox">
         <div class="samplebox-h">Sample read-depth coverage is included automatically with every search:</div>

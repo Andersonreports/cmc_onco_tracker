@@ -528,7 +528,9 @@ body {
 .coverage-view { display: none; flex: 1; min-height: 0; }
 .coverage-view iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 body.show-coverage .coverage-view { display: flex; }
-body.show-coverage .app-shell, body.show-coverage .history-actions { display: none !important; }
+body.show-coverage .app-shell { display: none; }
+/* Hidden but still taking up space, so the tabs do not move when switching. */
+body.show-coverage .history-actions { visibility: hidden; }
 
 /* ── Sidebar toggle (mobile only) ── */
 .sidebar-toggle { display: none; }
