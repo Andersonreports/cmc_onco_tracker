@@ -3,7 +3,7 @@ import { api, downloadChecklistExport, downloadChecklistPdf, previewChecklistPdf
 import { useFileDrop } from "../dropFiles";
 import { Alert, Icon, Spinner } from "./ui";
 import { STATE, STATES, StatePill } from "./ChecklistDashboard";
-import { Modal } from "./ChecklistDialogs";
+import { AssignButton, Modal } from "./ChecklistDialogs";
 
 const ACCEPT = ".xlsx,.csv,.tsv,.txt";
 // The four values the QC data does not carry; typed or uploaded. (key, label, placeholder)
@@ -429,6 +429,7 @@ function Automation({ runNumber, sample0, view, dirty, save, saving, setView, se
             <button className="btn-ghost !py-1.5 !px-3 text-xs" disabled={!!busy || !chosen.length} onClick={excel} title="Every field of the chosen samples' checklists, one row per sample">
               {busy === "excel" ? <Spinner /> : <Icon name="table" size={14} />} Download Excel
             </button>
+            <AssignButton runNumber={runNumber} sampleIds={chosen} current={current} disabled={!!busy} onSaved={load} />
             {form && (
               <button className="btn-ghost !py-1.5 !px-3 text-xs" disabled={!!busy} onClick={showPreview}>
                 {busy === "preview" ? <Spinner /> : <Icon name="eye" size={14} />} Preview

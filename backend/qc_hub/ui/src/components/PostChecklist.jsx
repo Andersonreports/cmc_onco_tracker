@@ -3,6 +3,7 @@ import { Icon } from "./ui";
 import { ChecklistOnly } from "./ConsolidatedBuilder";
 import ChecklistDashboard, { NO_FILTERS } from "./ChecklistDashboard";
 import { TrackerRun } from "./ChecklistTracker";
+import { AssignButton } from "./ChecklistDialogs";
 
 /** Post-processing → Checklist: every run and sample with its tracker details → a run's Checklist sheet (its samples
  *  with PASS / FAIL) → one sample's checklist form, or the run's fill-in table (Excel upload for missing columns). */
@@ -50,6 +51,7 @@ export default function PostChecklist({ refreshKey }) {
         <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs" onClick={() => go("form")} title="The auto-filled checklist form of each sample: preview it and download it as PDF">
           <Icon name="file" size={14} /> Checklist forms
         </button>
+        <AssignButton runNumber={run} />
         <div ref={setActionsSlot} className="flex flex-wrap items-center gap-2" />
       </header>
       <div className="p-4 sm:p-6"><ChecklistOnly runNumber={run} onDirty={onDirty} actionsSlot={actionsSlot} onOpenSample={(sid) => go("form", sid)} /></div>

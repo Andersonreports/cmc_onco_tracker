@@ -4,12 +4,18 @@ import { Alert, Icon, Spinner } from "./ui";
 
 function formatDate(iso) {
   const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return d.toLocaleDateString("en-GB").replace(/\//g, "-"); // DD-MM-YYYY, as on the other pages
 }
 
 function toDateInput(iso) {
   const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Samples of a run that are neither Pass nor Fail; null when the sample count is unknown or disagrees. */
+function otherOf(r) {
+  const n = r.number_of_samples - r.pass_count - r.fail_count;
+  return r.number_of_samples != null && n >= 0 ? n : null;
 }
 
 // Every column but Sno, Run and Data_received can be corrected by hand — those
@@ -22,8 +28,9 @@ const COLUMNS = [
   { key: "number_of_samples", label: "Number of samples", editable: true, numeric: true },
   { key: "pass_count", label: "Pass" },
   { key: "fail_count", label: "Fail" },
+  { key: "other", label: "Other" },
   { key: "reseq_count", label: "Resequence" },
-  { key: "rawdata_backup_drive", label: "Radata Backup drive", editable: true },
+  { key: "rawdata_backup_drive", label: "Raw Data Backup Drive", editable: true },
   { key: "output_backup_drive", label: "Output Backup drive", editable: true },
   { key: "shared_to_exome_group", label: "inform to wetlab", editable: true },
   { key: "done_by", label: "Done by", editable: true },
@@ -176,6 +183,7 @@ export default function MonthlyReport({ user, onViewRun }) {
                     />
                     <td className="px-4 py-2.5 tabular-nums text-emerald-700 font-semibold">{r.pass_count}</td>
                     <td className="px-4 py-2.5 tabular-nums text-rose-700 font-semibold">{r.fail_count}</td>
+                    <td className="px-4 py-2.5 tabular-nums text-slate-500 font-semibold">{otherOf(r) ?? "—"}</td>
                     <td className="px-4 py-2.5 tabular-nums text-amber-700 font-semibold">{r.reseq_count}</td>
                     <EditableCell
                       value={r.rawdata_backup_drive}
@@ -202,6 +210,7 @@ export default function MonthlyReport({ user, onViewRun }) {
                   <td className="px-4 py-2.5 tabular-nums">{report.totals.number_of_samples ?? "—"}</td>
                   <td className="px-4 py-2.5 tabular-nums">{report.totals.pass_count ?? 0}</td>
                   <td className="px-4 py-2.5 tabular-nums">{report.totals.fail_count ?? 0}</td>
+                  <td className="px-4 py-2.5 tabular-nums">{report.runs.reduce((a, r) => a + (otherOf(r) ?? 0), 0)}</td>
                   <td className="px-4 py-2.5 tabular-nums">{report.totals.reseq_count ?? 0}</td>
                   <td className="px-4 py-2.5" colSpan={4}></td>
                 </tr>
@@ -209,6 +218,9 @@ export default function MonthlyReport({ user, onViewRun }) {
             </table>
           </div>
         ) : null}
+        {report && report.runs.length > 0 && (
+          <p className="px-5 py-2.5 border-t border-slate-200 text-xs text-slate-500">Other: samples counted with neither Pass nor Fail, such as NTC controls.</p>
+        )}
       </section>
     </div>
   );

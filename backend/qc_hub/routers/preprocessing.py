@@ -2,6 +2,7 @@
 folder: uploads/preprocessing/<run>/<workflow>/<file>. Saving a file with the same name
 replaces it, so the saved copy is always the latest edited version."""
 import io
+import json
 import re
 import shutil
 from datetime import datetime, timezone
@@ -20,6 +21,7 @@ from .. import config, models, run_summary
 from ..database import get_db
 from ..deps import get_current_user
 from ..shared_export import save_export  # every exported file is also kept on the shared drive
+from .qc_report import build_preprocessing_pdf
 
 router = APIRouter(prefix="/api/preprocessing", tags=["preprocessing"])
 
@@ -27,6 +29,7 @@ MAX_BYTES = 50 * 1024 * 1024
 # run-summary is the Pre-processing stage (the sequencer's demultiplex summary); the other two
 # back the Index / MD5 steps inside Build QC info.
 RUN_SUMMARY = "run-summary"
+REASON_ROLES = ("primary_team", "primary_head", "bioinfo_head")  # may type a "Reason for fail"
 WORKFLOWS = {"wetlab-input", "md5-verification", RUN_SUMMARY}
 _RUN = re.compile(r"^[\w][\w.\- ]{0,63}$")
 
@@ -203,6 +206,43 @@ async def save_file(run: str, workflow: str, file: UploadFile = File(...), _user
     return _info(path)
 
 
+def _reason_edits(run: str) -> dict:
+    """{sample: "Reason for fail" typed by hand}, kept beside the run's workflow folders."""
+    f = _root() / run / "reason_edits.json"
+    return json.loads(f.read_text("utf-8")) if f.is_file() else {}
+
+
+class ReasonBody(BaseModel):
+    sample: str
+    reason: str = ""  # empty = back to the automatic reason
+
+
+@router.put("/{run}/run-summary/reason")
+def save_reason(run: str, body: ReasonBody, user: models.User = Depends(get_current_user)):
+    if user.role not in REASON_ROLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not permitted to perform this action")
+    if not _dir(run, RUN_SUMMARY).is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No run summary uploaded for this run yet")
+    typed = _reason_edits(run)
+    text = " ".join(body.reason.split())[:500]
+    if text:
+        typed[body.sample] = text
+    else:
+        typed.pop(body.sample, None)
+    (_root() / run / "reason_edits.json").write_text(json.dumps(typed), "utf-8")
+    return run_summary_report(run, user)
+
+
+@router.get("/{run}/run-summary/pdf")
+def run_summary_pdf(run: str, user: models.User = Depends(get_current_user)):
+    """The run summary's libraries as a QC report PDF with the Anderson header and footer."""
+    pdf = build_preprocessing_pdf(run, run_summary_report(run, user), user.full_name)
+    name = f"Pre-processing_QC_Report_{run}_{datetime.now().strftime('%Y-%m-%d')}.pdf"
+    save_export(pdf, name, run)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @router.get("/{run}/run-summary/report")
 def run_summary_report(run: str, _user: models.User = Depends(get_current_user)):
     """The saved run summary, read into run totals and the AND-TP / CAG-TP libraries, each with a status from the
@@ -217,6 +257,9 @@ def run_summary_report(run: str, _user: models.User = Depends(get_current_user))
     except run_summary.SummaryError as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(e)) from e
     report["file"] = _info(path)
+    typed = _reason_edits(run)
+    for s in report["samples"]:
+        s["reason_typed"] = typed.get(s["sample"], "")
     report["run_matches"] = run_summary.matches_run(report["run_info"].get("flowcell", ""), run)
     return report
 

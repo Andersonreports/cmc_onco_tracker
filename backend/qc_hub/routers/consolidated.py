@@ -131,6 +131,7 @@ def _data(d: models.ConsolidatedDraft) -> dict:
     data.setdefault("gender_snapshots", {})  # {sample_id: {sry, amely}} IGV picture names from the gender file (app only)
     data.setdefault("tat_sheet", {})  # Post-processing TAT sheet: {file, by, at, stats, run_no, rows: {ANDERSON ID: ...}, notes: {sample_id: {remarks, couple_id}}}
     data.setdefault("removed", {})  # {sample_id: {reason, by, at}} — taken out of the run (e.g. failed MD5sum)
+    data.setdefault("reason_edits", {})  # {stage: {sample_id: "Reason for fail" typed by hand}}
     data.setdefault("hs_status_override", {})  # {sample_id: "pass" | "fail"} BAM QC - HS metrics status set by hand
     data.setdefault("vcf_status_override", {})  # {sample_id: "pass" | "fail"} VCF QC status set by hand
     return data
@@ -299,6 +300,24 @@ def _checklist_failed_cells(ordered: list[dict], data: dict, fp_cfg, hs_cfg) -> 
     return out
 
 
+def _snv_view(samples: list[dict], data: dict) -> Optional[dict]:
+    """The relatedness file with each ID tied to the run's sample whose Gen_ID it is, or ends ("7441AF" -> "..._7441AF")."""
+    snv = data.get("snv")
+    if not snv:
+        return None
+    known = []
+    for s in samples:
+        gen = data["sample_info"].get(s["sample_id"], {}).get("gen_id")
+        if gen:
+            known.append((str(gen).lower(), {"gen_id": gen, "anderson_id": s.get("anderson_id"), "sample_name": s.get("sample_name")}))
+
+    def match(x: str):
+        x = x.lower()
+        return next((v for g, v in known if g == x or g.endswith("_" + x)), None)
+
+    return {**snv, "pairs": [{**p, "sample_a": match(p["a"]), "sample_b": match(p["b"])} for p in snv["pairs"]]}
+
+
 def _state(run: models.Run, d: models.ConsolidatedDraft) -> dict:
     al = _samples(d)
     data = _data(d)
@@ -374,6 +393,7 @@ def _state(run: models.Run, d: models.ConsolidatedDraft) -> dict:
         "hs_notes": data["hs_notes"],
         "gender_snapshots": data["gender_snapshots"],
         "fastp_html": _html_summary(data),
+        "snv": _snv_view(samples, data),
         "vcf": [{"sample_id": s["sample_id"], "gen_id": data["sample_info"].get(s["sample_id"], {}).get("gen_id"),
                  "present": s["sample_id"] in data["vcf"], "qc": _vcf_eval(vcf_cfg, data, s["sample_id"]),
                  **{k: (data["vcf"].get(s["sample_id"]) or {}).get(k) for k in C.VCF_KEYS}}
@@ -386,6 +406,7 @@ def _state(run: models.Run, d: models.ConsolidatedDraft) -> dict:
                       if QR.uses_rules(QR.load(st)) else QR.payload(st) | {"mode": "none"} if QR.is_none(st)
                       else QR.mean_payload(st, _live(data, key), hidden))
                      for st, key, hidden in (("hs_metrics", "hs", ()), ("vcf_qc", "vcf", C.vcf_hidden_keys(data["vcf"])))},
+        "reason_edits": data["reason_edits"],
         "hs_status_override": data["hs_status_override"], "vcf_status_override": data["vcf_status_override"],
     }
     return out
@@ -430,6 +451,7 @@ def _generate(run: models.Run, d: models.ConsolidatedDraft):
         fastp_status=fastp_status, fastp_reason=fastp_reason, fastp_review=data["fastp_review"],
         hs_notes=data["hs_notes"], hs_qc=hs_qc, vcf_qc=vcf_qc, hs_rules=bool(hs_cfg), vcf_rules=bool(vcf_cfg),
         status_override=data["status_override"], checklist_extra=data["checklist_extra"],
+        reason_edits=data["reason_edits"],
     )
     problems = C.validate_generated(xlsx, ordered, frozenset(s["sample_id"] for s in ordered if not data["fastp"].get(s["sample_id"])))
     if problems:
@@ -957,6 +979,36 @@ def _vcf_eval(cfg, data: dict, sid):
     return res
 
 
+@router.post("/stages/snv/upload")
+async def upload_snv(run_number: str, file: UploadFile = File(...), db: Session = Depends(get_db),
+                     user: models.User = Depends(primary)):
+    """The run's relatedness .tsv / .csv (optional stage). A new file replaces the old one."""
+    run = _run(db, run_number)
+    _editable(run)
+    d = _draft(db, run)
+    data = _data(d)
+    name = Path(file.filename or "relatedness.tsv").name
+    raw = await _read_upload(file)
+    try:
+        pairs = C.parse_snv_table(raw.decode("utf-8-sig", errors="replace"), "," if name.lower().endswith(".csv") else "\t")
+    except C.StageError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{name}: {e.message}")
+    data["snv"] = {"file": name, "by": user.full_name, "at": datetime.utcnow().isoformat(), "pairs": pairs}
+    _save(db, d, data, user)
+    return _state(run, d)
+
+
+@router.delete("/stages/snv")
+def clear_snv(run_number: str, db: Session = Depends(get_db), user: models.User = Depends(primary)):
+    run = _run(db, run_number)
+    _editable(run)
+    d = _draft(db, run)
+    data = _data(d)
+    data.pop("snv", None)
+    _save(db, d, data, user)
+    return _state(run, d)
+
+
 @router.post("/stages/vcf/upload")
 async def upload_vcf(run_number: str, files: List[UploadFile] = File(...), db: Session = Depends(get_db),
                      user: models.User = Depends(primary)):
@@ -1201,6 +1253,34 @@ def save_fastp_review(run_number: str, body: FastpReviewRows, db: Session = Depe
     return _state(run, d)
 
 
+class ReasonBody(BaseModel):
+    stage: str
+    sample_id: str
+    reason: str = ""  # empty = back to the automatic reason
+
+
+@router.put("/stages/reason")
+def save_reason(run_number: str, body: ReasonBody, db: Session = Depends(get_db),
+                user: models.User = Depends(primary)):
+    """A "Reason for fail" typed by hand. Only the text changes, never a value or status."""
+    run = _run(db, run_number)
+    _editable(run)
+    d = _draft(db, run)
+    data = _data(d)
+    if body.stage not in ("fastp", "gender", "hs", "vcf"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown stage")
+    if body.sample_id not in {s["sample_id"] for s in _samples(d)["samples"]}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown sample '{body.sample_id}'")
+    text = " ".join(body.reason.split())[:500]
+    edits = data["reason_edits"].setdefault(body.stage, {})
+    if text:
+        edits[body.sample_id] = text
+    else:
+        edits.pop(body.sample_id, None)
+    _save(db, d, data, user)
+    return _state(run, d)
+
+
 class TatRows(BaseModel):
     rows: List[dict]  # {sample_id, tat}
 
@@ -1323,7 +1403,7 @@ def save_hs(run_number: str, body: HsRows, db: Session = Depends(get_db), user: 
     d = _draft(db, run)
     data = _data(d)
     ids = {s["sample_id"] for s in _samples(d)["samples"]}
-    known = set(C.hs_metric_labels()) - {C.HS_FORMULA_METRIC}
+    known = set(C.hs_metric_labels()) | {C.HS_FORMULA_METRIC, "PCT_TARGET_BASES_5X"}
     touched = False
     for row in body.rows:
         sid = row.get("sample_id")
@@ -1347,6 +1427,8 @@ def save_hs(run_number: str, body: HsRows, db: Session = Depends(get_db), user: 
             continue
         touched = True
         cur = data["hs"].setdefault(sid, {})
+        if "PCT_TARGET_BASES_1X" in row["metrics"]:
+            cur.pop(C.HS_FORMULA_METRIC, None)  # worked out again from the new 1X, unless typed in the same save
         for k, v in (row.get("metrics") or {}).items():
             if k not in known:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown metric '{k}'")
@@ -1588,17 +1670,20 @@ def preview(run_number: str, db: Session = Depends(get_db), user: models.User = 
     return pv
 
 
-def _workbook_summary(run: models.Run, d: models.ConsolidatedDraft) -> dict:
-    """The generated (unedited) stage-wise summary of the workbook as it would be generated now."""
+def _workbook_summary(run: models.Run, d: models.ConsolidatedDraft, edits: dict | None = None) -> dict:
+    """The stage-wise summary of the workbook as it would be generated now, with `edits` applied, and as
+    `report` the lines the PDF's summary page prints for it."""
     import os
     import tempfile
-    from .. import qc_summary
+    from .. import qc_summary, run_pdf
     xlsx, _ = _generate(run, d)
     fd, path = tempfile.mkstemp(suffix=".xlsx")
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(xlsx)
-        return qc_summary.build(path)
+        auto = qc_summary.build(path)
+        report = run_pdf._summary_items(run_pdf.summary_plan(run.run_number, path, edits))
+        return qc_summary.apply_edits(auto, edits) | {"report": report}
     finally:
         try:
             os.unlink(path)
@@ -1610,10 +1695,9 @@ def _workbook_summary(run: models.Run, d: models.ConsolidatedDraft) -> dict:
 def qc_summary_of_workbook(run_number: str, db: Session = Depends(get_db), user: models.User = Depends(readers)):
     """Stage-wise QC summary (Fastp / HS metrics / Gender pass-fail with reasons, overall QC) of the workbook
     as it would be generated now — the Summary tab of Review & submit — with any wording edited by hand."""
-    from .. import qc_summary
     run = _run(db, run_number)
     d = _draft(db, run)
-    return qc_summary.apply_edits(_workbook_summary(run, d), _data(d).get("summary_edits"))
+    return _workbook_summary(run, d, _data(d).get("summary_edits"))
 
 
 class SummaryEditBody(BaseModel):
@@ -1624,10 +1708,9 @@ class SummaryEditBody(BaseModel):
 def edit_qc_summary(run_number: str, body: SummaryEditBody, db: Session = Depends(get_db), user: models.User = Depends(readers)):
     """Saves the summary wording edited by hand. Only the text changes — no QC value, status or stage is touched,
     so it is allowed also after the Excel was submitted. The PDF and the report mail use the edited wording."""
-    from .. import qc_summary
     run = _run(db, run_number)
     d = _draft(db, run)
-    auto = _workbook_summary(run, d)
+    auto = _workbook_summary(run, d)  # no edits: the generated wording an edit is compared with
     current = {st["id"]: st["sentence"] for st in auto["stages"]} | {"overall": auto["overall"]["sentence"]}
     data = _data(d)
     edits = dict(data.get("summary_edits") or {})
@@ -1641,7 +1724,7 @@ def edit_qc_summary(run_number: str, body: SummaryEditBody, db: Session = Depend
             edits[key] = {"text": text, "base": current[key]}
     data["summary_edits"] = edits
     _save(db, d, data, user)
-    return qc_summary.apply_edits(auto, edits)
+    return _workbook_summary(run, d, edits)
 
 
 @router.get("/download")
@@ -1700,6 +1783,7 @@ def _partial_workbook(run: models.Run, d: models.ConsolidatedDraft, sheets: list
         fastp_status=fastp_status, fastp_reason=fastp_reason, fastp_review=data["fastp_review"],
         hs_notes=data["hs_notes"], hs_qc=hs_qc, vcf_qc=vcf_qc, hs_rules=bool(hs_cfg), vcf_rules=bool(vcf_cfg),
         status_override=data["status_override"], checklist_extra=data["checklist_extra"],
+        reason_edits=data["reason_edits"],
     )
     return xlsx
 

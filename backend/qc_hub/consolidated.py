@@ -6,6 +6,7 @@ docs/consolidated-excel-mapping.md. Nothing here invents a scientific rule: ever
 derived value either copies a cell or reproduces a formula that is in the reference
 workbook.
 """
+import csv
 import io
 import json
 import codecs
@@ -98,17 +99,22 @@ VCF_XLSX_FIELDS = [
     ("% target bases >=30X", "pct_30x", "% target bases ≥30X", False),
     ("% target bases >=50X", "pct_50x", "% target bases ≥50X", False),
     ("% off-bait bases", "pct_off_bait", "% off-bait bases", False),
+    ("Ti/Tv", "titv", "Ti/Tv", False),
 ]
 VCF_FIELDS = VCF_CORE_FIELDS + VCF_XLSX_FIELDS  # every value the VCF QC stage can hold
 VCF_KEYS = [f[1] for f in VCF_FIELDS]
 VCF_FILE_ONLY_KEYS = ("alt_variants", "merged_vcf_mb", "deduped_bam_gb")  # only .txt / .tsv / .csv uploads carry these
+VCF_IF_GIVEN_KEYS = ("titv",)  # a column only when a file has it
 
 
 def vcf_fields_shown(vcf: dict | None) -> list:
     """VCF_FIELDS minus the file-only columns when data exists but none of it (e.g. only the .xlsx) has them."""
     if not vcf or any(v.get(k) is not None for v in vcf.values() for k in VCF_FILE_ONLY_KEYS):
-        return VCF_FIELDS
-    return [f for f in VCF_FIELDS if f[1] not in VCF_FILE_ONLY_KEYS]
+        hidden = ()
+    else:
+        hidden = VCF_FILE_ONLY_KEYS
+    given = {k for v in (vcf or {}).values() for k in VCF_IF_GIVEN_KEYS if v.get(k) is not None}
+    return [f for f in VCF_FIELDS if f[1] not in hidden and (f[1] not in VCF_IF_GIVEN_KEYS or f[1] in given)]
 
 
 def vcf_hidden_keys(vcf: dict | None) -> set:
@@ -286,6 +292,7 @@ RE_XL_NUMBER = re.compile(r"^\s*(-?\d[\d,]*\.?\d*(?:e[-+]?\d+)?|-?\.\d+)\s*[A-Za
 VCF_XLSX_COLUMNS = {"total_records": ["totalvariantcount", "totalrecordspervcf", "avgtotalrecordspervcf", "totalrecords"]}
 for _h, _k, _label, _ in VCF_XLSX_FIELDS:
     VCF_XLSX_COLUMNS[_k] = [_xl_key(_h), _xl_key(_label)]
+VCF_XLSX_COLUMNS["titv"] += ["tstv", "titvratio", "tstvratio"]
 VCF_XLSX_FLOAT_DIGITS = 6
 
 
@@ -739,6 +746,25 @@ def _num(s):
         return s
 
 
+SNV_COLUMNS = ("sampleid1", "sampleid2", "relatedness")  # + an optional Relatedness_Score
+
+
+def parse_snv_table(text: str, delimiter: str) -> list[dict]:
+    """The run's relatedness file, one row per pair of samples: [{a, b, score, relatedness}]."""
+    rows = [r for r in csv.reader(io.StringIO(text), delimiter=delimiter) if any(c.strip() for c in r)]
+    keys = [_name_key(c) for c in rows[0]] if rows else []
+    missing = [c for c in SNV_COLUMNS if c not in keys]
+    if missing:
+        raise StageError("This is not a relatedness file. It needs the columns Sample_ID_1, Sample_ID_2 and Relatedness.")
+    cell = lambda r, k: r[keys.index(k)].strip() if k in keys and keys.index(k) < len(r) else ""  # noqa: E731
+    pairs = [{"a": cell(r, "sampleid1"), "b": cell(r, "sampleid2"), "score": cell(r, "relatednessscore"),
+              "relatedness": cell(r, "relatedness")} for r in rows[1:]]
+    pairs = [p for p in pairs if p["a"] and p["b"]]
+    if not pairs:
+        raise StageError("This file has no sample pairs.")
+    return pairs
+
+
 def parse_picard_hs(text: str) -> dict:
     lines = text.splitlines()
     for i, ln in enumerate(lines):
@@ -1008,6 +1034,36 @@ def extract_standard_al(src: str, dest: str) -> dict:
     return parse_standard_al(dest)
 
 
+VCF_PER_BLOCK = 10
+
+
+def reason_cell(status, reason):
+    """The "Reason for fail" cell: a dash for a passed sample."""
+    return "-" if str(status or "").strip().lower().startswith("pass") else reason
+
+
+def vcf_grid(rows: list) -> list:
+    """The VCF QC sheet as one header row and one row per sample. The sheet is written the other way round
+    (an S.No row, then Sample_ID, ... down column A, samples across); any other layout comes back unchanged."""
+    def label(r):
+        return _name_key(r[0]) if r and r[0] is not None else ""
+
+    starts = [i for i in range(len(rows) - 1) if label(rows[i]) == "sno" and label(rows[i + 1]) == "sampleid"]
+    if not starts:
+        return rows
+    head, samples = None, []
+    for i in starts:
+        block = [rows[i]]
+        for r in rows[i + 1:]:
+            if label(r) in ("", "sno"):
+                break
+            block.append(r)
+        head = head or [r[0] for r in block]
+        samples += [[r[c] if c < len(r) else None for r in block]
+                    for c in range(1, len(block[1])) if block[1][c] is not None]
+    return [list(r) for r in rows[:starts[0]]] + [head] + samples
+
+
 def _sheet_rows(wb, *keys, match=None) -> list | None:
     name = next((n for n in wb.sheetnames if _name_key(n) in keys or (match and match(_name_key(n)))), None)
     return [list(r) for r in wb[name].iter_rows(values_only=True)] if name else None
@@ -1067,7 +1123,7 @@ def parse_consolidated_workbook(path: str, samples: list[dict]) -> tuple[dict, l
             notes.append("No Fastp sheet in this workbook.")
 
         # ---- VCF QC: one row per sample
-        rows = _sheet_rows(wb, "vcfqc")
+        rows = vcf_grid(_sheet_rows(wb, "vcfqc") or [])
         if rows:
             h = next((i for i, r in enumerate(rows) if any(_name_key(c) == "sampleid" for c in r if c is not None)), None)
             if h is not None:
@@ -1192,7 +1248,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
                    fastp_review: dict | None = None, hs_notes: dict | None = None,
                    hs_qc: dict | None = None, vcf_qc: dict | None = None, hs_rules: bool = False,
                    vcf_rules: bool = False, status_override: dict | None = None,
-                   checklist_extra: dict | None = None):
+                   checklist_extra: dict | None = None, reason_edits: dict | None = None):
     """Returns (xlsx bytes, preview dict, formula_values dict).
     `only_sheets` (a subset of SHEET_NAMES) builds a partial workbook for the per-stage downloads:
     missing values are left blank instead of being required.
@@ -1278,7 +1334,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         ws.merge_cells(str(rng))
     ws["A1"] = f"{plat}Run-{label} FASTP comparison "
     # Status / Reason / Review header rows (cols 13-15) mirror the data header style
-    for c, h in [(13, "Status"), (14, "Reason"), (15, "Review")]:
+    for c, h in [(13, "Status"), (14, "Reason for fail"), (15, "Review")]:
         col = openpyxl.utils.get_column_letter(c)
         for hr in (1, 2, 3):
             _copy_style(t.cell(hr, min(c, 12)), ws.cell(hr, c))
@@ -1298,7 +1354,8 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
                # AFTER total = AFTER reads (I) x AFTER size (J).
                f'=ROUND(VALUE(SUBSTITUTE(SUBSTITUTE(I{r}, " M", ""), ".", "")) * VALUE(SUBSTITUTE(J{r}, "bp", "")) / 10^9,2) & " GB"' if has_a else None,
                ((fastp_status or {}).get(sid) or {}).get("label"),
-               (fastp_reason or {}).get(sid),
+               ((reason_edits or {}).get("fastp") or {}).get(sid)
+               or reason_cell(((fastp_status or {}).get(sid) or {}).get("label"), (fastp_reason or {}).get(sid)),
                (fastp_review or {}).get(sid)]
         for c, val in enumerate(row, 1):
             cell = ws.cell(r, c, val)
@@ -1311,14 +1368,21 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
     # ---- HS-Metrices (metrics down, one column per sample)
     t = tpl["HS-Metrices"]
     ws = wb.create_sheet("BAM QC - HS metrics")
-    labels = hs_metric_labels()
+    labels = list(hs_metric_labels())
+    row_5x = 99  # no 5X row unless a file gave a value
+    if any((hs.get(s["sample_id"]) or {}).get("PCT_TARGET_BASES_5X") is not None for s in ordered):
+        row_5x = 5 + labels.index("PCT_TARGET_BASES_10X")  # below the 1X row, so the 0X formula stays on row 38
+        labels.insert(row_5x - 5, "PCT_TARGET_BASES_5X")
+    total_row = 5 + len(labels)
+    status_row, reason_row, review_row = total_row + 1, total_row + 2, total_row + 3
+    as_template = lambda r: r - 1 if r > row_5x else r  # the template has no 5X row
     last_col = N + 1
-    for r in range(1, 56):
-        s0 = t.cell(r, 1)
-        d0 = ws.cell(r, 1, s0.value)
+    for r in range(1, total_row + 1):
+        s0 = t.cell(as_template(r), 1)
+        d0 = ws.cell(r, 1, "PCT_TARGET_BASES_5X" if r == row_5x else s0.value)
         _copy_style(s0, d0)
-        if t.row_dimensions[r].height:
-            ws.row_dimensions[r].height = t.row_dimensions[r].height
+        if t.row_dimensions[as_template(r)].height:
+            ws.row_dimensions[r].height = t.row_dimensions[as_template(r)].height
     ws.column_dimensions["A"].width = t.column_dimensions["A"].width
     ws.sheet_format.defaultColWidth = t.sheet_format.defaultColWidth
     ws.sheet_format.defaultRowHeight = t.sheet_format.defaultRowHeight
@@ -1329,8 +1393,8 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         c = 2 + j
         col = openpyxl.utils.get_column_letter(c)
         m = hs.get(sid) or {}
-        for r in range(1, 56):
-            s0 = t.cell(r, 2)
+        for r in range(1, total_row + 1):
+            s0 = t.cell(as_template(r), 2)
             cell = ws.cell(r, c)
             _copy_style(s0, cell)
         ws.cell(1, c, t["B1"].value)
@@ -1339,7 +1403,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         ws.cell(4, c, sid)
         for k, name in enumerate(labels):
             r = 5 + k
-            if name == HS_FORMULA_METRIC:
+            if name == HS_FORMULA_METRIC and m.get(name) is None:  # a 0X from the file or typed by hand is kept
                 if m.get("PCT_TARGET_BASES_1X") is not None:
                     ws.cell(r, c, f"=100-({col}38*100)")
                     formula_values[("BAM QC - HS metrics", f"{col}{r}")] = 100 - (m["PCT_TARGET_BASES_1X"] * 100)
@@ -1348,7 +1412,7 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         f = fastp.get(sid) or {}
         fa, fb = f.get("after") or {}, f.get("before") or {}
         if fa.get("reads") and fa.get("size"):
-            ws.cell(55, c, total_gb(fa["reads"], fa["size"]))
+            ws.cell(total_row, c, total_gb(fa["reads"], fa["size"]))
         # Status (from manual notes or QC rules) and Review
         notes = (hs_notes or {}).get(sid, {})
         qc = (hs_qc or {}).get(sid)
@@ -1357,19 +1421,20 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
         reason_val = None
         if "fail" in str(status_val or "").lower():
             reason_val = (qc or {}).get("reason") or QR.BY_HAND
-        for r, val in ((56, status_val), (57, reason_val), (58, review_val)):
+        reason_val = ((reason_edits or {}).get("hs") or {}).get(sid) or reason_cell(status_val, reason_val)
+        for r, val in ((status_row, status_val), (reason_row, reason_val), (review_row, review_val)):
             _copy_style(t.cell(55, 2), ws.cell(r, c, val))
         if reason_val:
-            cell = ws.cell(57, c)
+            cell = ws.cell(reason_row, c)
             align = copy(cell.alignment)
             align.wrap_text = True
             cell.alignment = align
             chars = max(1, int(ws.column_dimensions[col].width or t.column_dimensions["B"].width or 15) - 2)
             lines = -(-len(reason_val) // chars) + reason_val.count(";")
-            ws.row_dimensions[57].height = max(ws.row_dimensions[57].height or 15, 14 * lines)
+            ws.row_dimensions[reason_row].height = max(ws.row_dimensions[reason_row].height or 15, 14 * lines)
         ws.column_dimensions[col].width = (t.column_dimensions["B"].width or 15)
     # Status, Reason and Review row labels in column A
-    for r, h in ((56, "Status"), (57, "Reason"), (58, "Review")):
+    for r, h in ((status_row, "Status"), (reason_row, "Reason for fail"), (review_row, "Review")):
         _copy_style(t.cell(55, 1), ws.cell(r, 1, h))
     for rng in t.merged_cells.ranges:
         c1, r1, c2, r2 = _cell_range(rng)
@@ -1381,26 +1446,39 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
     t = tpl["Fastp"]
     ws = wb.create_sheet("VCF QC")
     vf = vcf_fields_shown(vcf)
-    head = ["S.No", "Sample_ID", "Sample_Name", "Gen_ID"] + [f[2] for f in vf] + [VCF_STATUS_HEAD, "Reason"]
+    head = ["S.No", "Sample_ID", "Sample_Name", "Gen_ID"] + [f[2] for f in vf] + [VCF_STATUS_HEAD, "Reason for fail"]
     ws.cell(1, 1, f"{plat}Run-{label} VCF QC")
     _copy_style(t.cell(1, 1), ws.cell(1, 1))
-    for c, h in enumerate(head, 1):
-        _copy_style(t.cell(3, min(c, 12)), ws.cell(2, c, h), plain_fill=True)
-        ws.column_dimensions[openpyxl.utils.get_column_letter(c)].width = 14 if c == 1 else 24
+    ws.column_dimensions["A"].width = 36
+    for c in range(2, min(len(ordered), VCF_PER_BLOCK) + 2):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(c)].width = 24
+    columns = []  # one per sample, in the order of `head`
     for i, s in enumerate(ordered, 1):
         sid = s["sample_id"]
         v = (vcf or {}).get(sid) or {}
         qc = (vcf_qc or {}).get(sid)
-        row = [i, sid, s["sample_name"], (info.get(sid) or {}).get("gen_id")] + [v.get(f[1]) for f in vf] + [qc["label"] if qc else NOT_CHECKED if v and not vcf_rules else None, (qc or {}).get("reason")]
-        for c, val in enumerate(row, 1):
-            _copy_style(t.cell(4, min(c, 12)), ws.cell(2 + i, c, val), plain_fill=True)
-        cell = ws.cell(2 + i, len(head))  # the Reason: wrapped, the row as tall as its text
-        align = copy(cell.alignment)
-        align.wrap_text = True
-        cell.alignment = align
-        if cell.value:
-            ws.row_dimensions[2 + i].height = 14 * -(-len(cell.value) // 55)
-    ws.column_dimensions[openpyxl.utils.get_column_letter(len(head))].width = 60
+        columns.append([i, sid, s["sample_name"], (info.get(sid) or {}).get("gen_id")] + [v.get(f[1]) for f in vf]
+                       + [qc["label"] if qc else NOT_CHECKED if v and not vcf_rules else None,
+                          ((reason_edits or {}).get("vcf") or {}).get(sid) or reason_cell((qc or {}).get("label"), (qc or {}).get("reason"))])
+    # names down the side and samples across, in blocks stacked one under the other (vcf_grid reads it back)
+    top = 2
+    for start in range(0, len(columns), VCF_PER_BLOCK):
+        block = columns[start:start + VCF_PER_BLOCK]
+        for k, name in enumerate(head):
+            r, col = top + k, min(k + 1, 12)
+            _copy_style(t.cell(3, col), ws.cell(r, 1, name), plain_fill=True)
+            for c, values in enumerate(block, 2):
+                cell = ws.cell(r, c, values[k])
+                _copy_style(t.cell(3 if name == "Sample_ID" else 4, col), cell, plain_fill=True)
+                if name in ("Sample_Name", "Reason for fail"):
+                    align = copy(cell.alignment)
+                    align.wrap_text = True
+                    cell.alignment = align
+            if name in ("Sample_Name", "Reason for fail"):
+                lines = max(-(-len(str(values[k] or "")) // 22) for values in block)
+                if lines > 1:
+                    ws.row_dimensions[r].height = 14 * lines
+        top += len(head) + 1
 
     # ---- Checklist
     t = tpl["Checklist"]
@@ -1453,6 +1531,10 @@ def build_workbook(standard_al_path: str, ordered: list[dict], info: dict, fastp
                     v = v.strftime("%d-%m-%Y")
                 row.append(v)
             rows.append(row)
+        if name == "VCF QC":  # on screen it stays one row per sample
+            rows = vcf_grid(rows)
+            width = max(map(len, rows), default=0)
+            rows = [list(r) + [None] * (width - len(r)) for r in rows]
         while rows and not any(x is not None for x in rows[-1]):
             rows.pop()
         preview["sheets"].append({"name": name, "rows": rows})
@@ -1522,7 +1604,7 @@ def validate_generated(data: bytes, ordered: list[dict], no_fastp: frozenset = f
     hs_ids = [wb["BAM QC - HS metrics"].cell(4, c).value for c in range(2, 2 + N)]
     if sorted(hs_ids) != sorted(ids) or wb["BAM QC - HS metrics"].cell(4, 2 + N).value:
         problems.append("BAM QC - HS metrics sample columns do not match the samples")
-    if [wb["VCF QC"].cell(r, 2).value for r in range(3, 3 + N)] != ids or wb["VCF QC"].cell(3 + N, 2).value:
+    if [r[1] for r in vcf_grid([list(r) for r in wb["VCF QC"].iter_rows(values_only=True)])[2:]] != ids:
         problems.append("VCF QC rows do not match the samples")
     ck_gen = [wb["Checklist"].cell(r, 6).value for r in range(2, 2 + N)]
     if ck_gen != [wb["Sample-Info"].cell(r, 6).value for r in range(3, 3 + N)]:

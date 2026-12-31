@@ -270,7 +270,7 @@ def _section_html(i, s, run_name=""):
             h.append(f'<p style="margin:12px 0 4px;font-size:12px;font-weight:700;color:{RED}">Failed samples</p>'
                      f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;font-size:12.5px">'
                      f'<tr style="background:#fef2f2;text-align:left">'
-                     + "".join(f'<th style="padding:6px 8px;border:1px solid {LINE}">{t}</th>' for t in ("Sample ID", "Gen ID", "Reason"))
+                     + "".join(f'<th style="padding:6px 8px;border:1px solid {LINE}">{t}</th>' for t in ("Sample ID", "Gen ID", "Reason for fail"))
                      + "</tr>")
             for f in s["failures"]:
                 h.append("<tr>" + "".join(f'<td style="padding:6px 8px;border:1px solid {LINE}">{escape(str(v or "—"))}</td>'
@@ -305,6 +305,7 @@ def _summary_html(qs) -> str:
 def _pdf_summary_html(items) -> str:
     """The PDF's QC Summary page (run_pdf._summary_items) in mail HTML: same headings, lines and colours."""
     looks = {"title": "font-size:22px;font-weight:800;padding:0", "heading": "font-size:16px;font-weight:800;padding:12px 0 0",
+             "stage": "font-size:14px;font-weight:800;padding:8px 0 0",
              "bullet": "font-size:14px;padding:4px 0 0 14px", "sub": "font-size:13px;padding:3px 0 0 32px"}
     rows = []
     for kind, runs in items:

@@ -11,7 +11,7 @@ const STATUSES = [
 
 const CARDS = [{ id: "total", label: "Total samples", tone: "blue", art: "dna" }, ...STATUSES];
 
-function useSampleStatus(refreshKey) {
+export function useSampleStatus(refreshKey) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(null);
@@ -76,7 +76,7 @@ function StatusTable({ rows, saving, save, showRun }) {
 }
 
 /** A "Status" button for one run's toolbar: opens its samples to set Uploaded / Pending. */
-export function RunSampleStatus({ runNumber }) {
+export function RunSampleStatus({ runNumber, status }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -84,13 +84,13 @@ export function RunSampleStatus({ runNumber }) {
         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 shadow-sm hover:bg-slate-50">
         <Icon name="clipboard" size={13} /> Status
       </button>
-      {open && <RunStatusDialog runNumber={runNumber} onClose={() => setOpen(false)} />}
+      {open && <RunStatusDialog runNumber={runNumber} status={status} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function RunStatusDialog({ runNumber, onClose }) {
-  const { rows, error, saving, save } = useSampleStatus();
+function RunStatusDialog({ runNumber, status, onClose }) {
+  const { rows, error, saving, save } = status; // the page's copy, so its table follows the dialog
   const [only, setOnly] = useState(null);
   const [q, setQ] = useState("");
   const term = q.trim().toLowerCase();
@@ -128,8 +128,9 @@ function RunStatusDialog({ runNumber, onClose }) {
   );
 }
 
-export default function SampleStatusBoard({ refreshKey }) {
-  const { rows, error, saving, save } = useSampleStatus(refreshKey);
+/** `status` = useSampleStatus(), held by the page so its run list counts the same rows. */
+export default function SampleStatusBoard({ status }) {
+  const { rows, error, saving, save } = status;
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState("");
 

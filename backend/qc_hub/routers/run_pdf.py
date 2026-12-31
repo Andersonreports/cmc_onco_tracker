@@ -49,10 +49,14 @@ def _guard(db: Session, run_number: str, user: models.User) -> models.Run:
 
 
 def _summary_edits(db: Session, run: models.Run) -> Optional[dict]:
-    """The summary wording edited by hand in Review & submit (read here, in the request's own thread)."""
+    """The wording edited by hand in Build QC: the summary's, and the Gender reasons, which the
+    consolidated Excel has no column for (read here, in the request's own thread)."""
     import json
     draft = db.query(models.ConsolidatedDraft).filter(models.ConsolidatedDraft.run_id == run.id).first()
-    return json.loads(draft.data_json or "{}").get("summary_edits") if draft is not None else None
+    if draft is None:
+        return None
+    data = json.loads(draft.data_json or "{}")
+    return {"summary": data.get("summary_edits"), "gender": (data.get("reason_edits") or {}).get("gender") or {}}
 
 
 def _plan(run: models.Run, seed: Optional[int], before: Optional[str], after: Optional[str], edits: Optional[dict] = None) -> run_pdf.Plan:
@@ -64,12 +68,15 @@ def _plan(run: models.Run, seed: Optional[int], before: Optional[str], after: Op
     except run_pdf.PdfError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
     from .. import qc_summary
-    plan.qc_summary = qc_summary.apply_edits(plan.qc_summary, edits)
+    edits = edits or {}
+    plan.qc_summary = qc_summary.apply_edits(plan.qc_summary, edits.get("summary"))
+    plan.gender_reasons = edits.get("gender") or {}
     return plan
 
 
 @router.post("/{run_number}/auto-pdf/upload/{side}")
 async def upload_folder(run_number: str, side: str, files: List[UploadFile] = File(default=[]),
+                        part: int = 0, last: bool = True,
                         db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
     if side not in ("before", "after"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown folder")
@@ -81,7 +88,7 @@ async def upload_folder(run_number: str, side: str, files: List[UploadFile] = Fi
             raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"{f.filename} is too large")
         payload.append((f.filename or "", data))
     try:
-        count = await run_in_threadpool(run_pdf.save_upload, run.run_number, side, payload)
+        count = await run_in_threadpool(run_pdf.save_part, run.run_number, side, payload, part, last)
     except run_pdf.PdfError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
     return {"side": side, "files": count, "folder": run_pdf.UPLOADED}

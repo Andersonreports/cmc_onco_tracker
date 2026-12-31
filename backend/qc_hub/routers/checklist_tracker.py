@@ -451,7 +451,7 @@ def export_checklists(body: ExportBody, db: Session = Depends(get_db), user: mod
     return Response(data, media_type=CR.XLSX_TYPE, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-OVERVIEW_HEAD = ["Run", "Total Checklists", "Downloaded", "Assigned to QA", "Checklist Received", "Checklist Not Received"]
+OVERVIEW_HEAD = ["Run", "Total Checklists", "Downloaded", "Checklist Given To", "Checklist Received", "Checklist Not Received"]
 
 
 def _overview_row(run_number: str, rows: List[dict]) -> list:
@@ -462,7 +462,7 @@ def _overview_row(run_number: str, rows: List[dict]) -> list:
 
 
 SAMPLE_HEAD = (["Run", "Anderson ID", "Gen ID", "Sample Name", "Test", "QC Status", "Downloaded", "Downloaded on", "Downloaded by",
-                "Assigned to QA", "Checklist Received", "Received By", "Project File Status"]
+                "Checklist Given To", "Checklist Received", "Received By", "Project File Status"]
                + [lbl for _, lbl, _ in T.PEOPLE])
 
 
@@ -488,13 +488,13 @@ def export_list(body: ListBody, db: Session = Depends(get_db), user: models.User
     rows = []
     for v in _all_views(db):
         want = set(body.selection.get(v["run_number"], []))
-        rows += [_sample_row(v["run_number"], r) + [r["reason"]] for r in v["rows"] if r["sample_id"] in want]
+        rows += [_sample_row(v["run_number"], r) + [C.reason_cell(r["status"], r["reason"])] for r in v["rows"] if r["sample_id"] in want]
     if not rows:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No samples to export")
     wb = Workbook()
     ws = wb.active
     ws.title = "Samples"
-    _sheet(ws, SAMPLE_HEAD + ["QC fail reason"], rows)
+    _sheet(ws, SAMPLE_HEAD + ["Reason for fail"], rows)
     buf = io.BytesIO()
     wb.save(buf)
     name = re.sub(r'[\\/:*?"<>|]+', "_", f"Checklists - {body.title[:80]} - {date.today():%d.%m.%Y}") + ".xlsx"
@@ -593,6 +593,35 @@ def update_sample(body: SampleUpdate, db: Session = Depends(get_db), user: model
     CR._apply_extra(data, body.sample_id, body.fields)
     CR._save(db, d, data, user)
     return {"extra": {k: (data["checklist_extra"].get(body.sample_id) or {}).get(k) or "" for k in EXTRA_KEYS}}
+
+
+class AssignBody(BaseModel):
+    selection: Dict[str, List[str]]  # {run_number: [sample_id]}
+    fields: Dict[str, str]  # collected_by, received, project_file_status; a blank one is left as it is
+
+
+@overview_router.put("/assign")
+def assign_samples(body: AssignBody, db: Session = Depends(get_db), user: models.User = Depends(CR.readers)):
+    """Assigns Checklist Given To / Received By / Project File Status to many samples at once."""
+    unknown = [k for k in body.fields if k not in EXTRA_KEYS]
+    if unknown:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown field '{unknown[0]}'")
+    fields = {k: v.strip() for k, v in body.fields.items() if v.strip()}
+    if not fields or not any(body.selection.values()):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose at least one sample and one value to assign")
+    drafts = []  # every run and sample is checked before any is changed
+    for run_number, ids in body.selection.items():
+        d = CR._draft(db, CR._run(db, run_number))
+        unknown = set(ids) - {s["sample_id"] for s in CR._samples(d)["samples"]}
+        if unknown:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown sample '{sorted(unknown)[0]}'")
+        drafts.append((d, ids))
+    for d, ids in drafts:
+        data = CR._data(d)
+        for sid in ids:
+            CR._apply_extra(data, sid, fields)
+        CR._save(db, d, data, user)
+    return {"samples": sum(len(ids) for _, ids in drafts)}
 
 
 class ZipBody(BaseModel):

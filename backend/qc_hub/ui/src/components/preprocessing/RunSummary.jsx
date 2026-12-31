@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "../../api";
 import { useFileDrop } from "../../dropFiles";
 import { Alert, Icon, Spinner, formatBytes, timeAgo } from "../ui";
+import ReasonCell from "../ReasonCell";
 import { MoreMenu } from "./SheetViewer";
 import { CHIP, ThresholdDialog } from "../ConsolidatedBuilder";
 
@@ -204,6 +205,10 @@ export default function RunSummary({ runNumber, role, onChanged }) {
     }
   };
 
+  const saveReason = async (sample, text) => {
+    try { setReport(await api.ppSaveReason(runNumber, sample, text)); } catch (e) { setError(e.message); }
+  };
+
   const toggleSort = (key) => setSort((s) => (s.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : { key: null, dir: null }));
 
   const samples = report?.samples || [];
@@ -221,13 +226,28 @@ export default function RunSummary({ runNumber, role, onChanged }) {
   const download = async () => {
     setBusy("download");
     try {
-      const head = ["S.No", "Sample_ID", ...GROUPS.flatMap((g) => g.cols.map((c) => `${g.label} ${c.head}`)), "QC_Status", "Status detail", "Reason"];
-      const rows = view.map((s) => [String(s.rowNo), s.sample, ...VALUE_COLS.map((c) => (s[c.key] == null ? "" : String(s[c.key]))), s.status.pass === true ? "PASS" : s.status.pass === false ? "FAIL" : "UNDEFINED", s.status.label, s.reason]);
+      const head = ["S.No", "Sample_ID", ...GROUPS.flatMap((g) => g.cols.map((c) => `${g.label} ${c.head}`)), "QC_Status", "Status detail", "Reason for fail"];
+      const rows = view.map((s) => [String(s.rowNo), s.sample, ...VALUE_COLS.map((c) => (s[c.key] == null ? "" : String(s[c.key]))), s.status.pass === true ? "PASS" : s.status.pass === false ? "FAIL" : "UNDEFINED", s.status.label, s.reason_typed || (s.status.pass === true ? "-" : s.reason)]);
       const blob = await api.ppXlsx([{ name: "Run summary", rows: [head, ...rows] }],
         { name: `${runNumber}_preprocessing_run_summary.xlsx`, run: runNumber });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `${runNumber}_preprocessing_run_summary.xlsx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const downloadReport = async () => {
+    setBusy("report");
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await api.ppRunSummaryPdf(runNumber));
+      a.download = `Pre-processing_QC_Report_${runNumber}.pdf`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e) {
@@ -276,7 +296,7 @@ export default function RunSummary({ runNumber, role, onChanged }) {
                 <th key={g.label} colSpan={g.cols.length} className={`${TH} text-center border-l border-slate-200`}>{g.label}</th>
               ))}
               <th rowSpan={2} className={`${TH} border-l border-slate-200`}>Status</th>
-              <th rowSpan={2} className={TH}>Reason</th>
+              <th rowSpan={2} className={TH}>Reason for fail</th>
             </tr>
             <tr>
               {GROUPS.flatMap((g) => g.cols.map((c, k) => {
@@ -313,8 +333,9 @@ export default function RunSummary({ runNumber, role, onChanged }) {
                     </td>
                   )))}
                   <td className={`${TD} border-l border-slate-100`}><StatusChip status={s.status} config={cfg} /></td>
-                  <td className={`${TD} text-xs min-w-[14rem] max-w-[22rem] whitespace-normal ${s.reason ? "font-semibold text-red-700" : "text-slate-300"}`}>
-                    {s.reason || "—"}
+                  <td className={`${TD} min-w-[14rem]`}>
+                    <ReasonCell auto={s.reason || ""} typed={s.reason_typed} canEdit={CONFIG_ROLES.includes(role)} label={`Reason for fail of ${s.sample}`}
+                      onSave={(text) => saveReason(s.sample, text)} />
                   </td>
                 </tr>
               );
@@ -356,6 +377,10 @@ export default function RunSummary({ runNumber, role, onChanged }) {
             <button type="button" onClick={download} disabled={busy === "download"}
               className="h-7 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60">
               {busy === "download" ? <Spinner /> : <Icon name="download" size={13} />} Download
+            </button>
+            <button type="button" onClick={downloadReport} disabled={busy === "report"}
+              className="h-7 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-60">
+              {busy === "report" ? <Spinner /> : <Icon name="file" size={13} />} QC Report
             </button>
             <input ref={replaceInput} type="file" accept={ACCEPT} className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) upload(f); }} />

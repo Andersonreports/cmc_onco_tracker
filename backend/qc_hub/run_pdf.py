@@ -66,6 +66,8 @@ class PdfError(Exception):
     """Something that stops the PDF from being built (shown to the user as is)."""
 
 
+REASON_KEYS = ("reasonforfail", "reason")  # the column's name, and its name in older Excels
+
 UPLOADED = "@upload"  # folder spec: the files the user uploaded from their computer for this run
 
 
@@ -73,6 +75,30 @@ def staging_dir(run_number: str, side: str) -> Path:
     from .config import uploads_dir  # per-org uploads folder
     safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", run_number)
     return uploads_dir() / "_auto_pdf" / safe / ("after" if side == "after" else "before")
+
+
+def save_part(run_number: str, side: str, files: list[tuple[str, bytes]], part: int, last: bool) -> int:
+    """One request of a folder that arrives in several. The parts are held aside, and the folder is
+    checked and saved only when the last one is in, so a broken upload leaves the previous one alone."""
+    import shutil
+    if part == 0 and last:
+        return save_upload(run_number, side, files)
+    held = staging_dir(run_number, side).with_name(f"_parts_{side}")
+    if part == 0:
+        shutil.rmtree(held, ignore_errors=True)
+        held.mkdir(parents=True)
+    elif not held.is_dir():
+        raise PdfError("The upload was interrupted. Choose the folder again.")
+    for name, data in files:
+        base = re.split(r"[\\/]", name)[-1]
+        if _FASTQC_ZIP.match(base) and not (held / base).exists():
+            (held / base).write_bytes(data)
+    if not last:
+        return 0
+    try:
+        return save_upload(run_number, side, [(p.name, p.read_bytes()) for p in sorted(held.iterdir())])
+    finally:
+        shutil.rmtree(held, ignore_errors=True)
 
 
 def save_upload(run_number: str, side: str, files: list[tuple[str, bytes]]) -> int:
@@ -225,7 +251,7 @@ def _stage_statuses(path: str) -> dict:
             sid, st = validation._col(keys, r, "sampleid"), validation._col(keys, r, "status")
             if sid and st:
                 out["fastp"][str(sid)] = str(st).strip()
-            why = validation._col(keys, r, "reason")
+            why = validation._col(keys, r, *REASON_KEYS)
             if sid and why:
                 out.setdefault("fastp_reason", {})[str(sid)] = str(why).strip()
         keys, rows = validation._table(wb, lambda k: k == "checklist", "andersonid")
@@ -244,8 +270,8 @@ def _stage_statuses(path: str) -> dict:
             if start:
                 label_col = next(j for j, c in enumerate(grid[start][:3]) if c is not None and _name_key(c) == "genomesize")
                 ids = hs_id_row(grid, start, label_col)
-                for name, store in (("status", "hs"), ("reason", "hs_reason")):
-                    row = next((r for r in grid[start:] if label_col < len(r) and _name_key(r[label_col]) == name), None)
+                for names, store in ((("status",), "hs"), (REASON_KEYS, "hs_reason")):
+                    row = next((r for r in grid[start:] if label_col < len(r) and _name_key(r[label_col]) in names), None)
                     if not row:
                         continue
                     for j, sid in enumerate(ids):
@@ -259,7 +285,7 @@ def _stage_statuses(path: str) -> dict:
 
 def _vcf_qc(path: str) -> tuple[list, dict]:
     """The VCF QC sheet of the approved consolidated Excel: headers after Gen_ID, and {Sample_ID: {header: value}}.
-    Columns with no value in any row are left out."""
+    Every column is returned, blank ones too; a sheet with no values at all returns nothing."""
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
     try:
         ws = _find_sheet(wb, lambda k: k == "vcfqc")
@@ -268,6 +294,7 @@ def _vcf_qc(path: str) -> tuple[list, dict]:
         grid = [list(r) for r in ws.iter_rows(values_only=True)]
     finally:
         wb.close()
+    grid = C.vcf_grid(grid)
     hdr = next((i for i, r in enumerate(grid) if any(_name_key(c) == "sampleid" for c in r if c is not None)), None)
     if hdr is None:
         return [], {}
@@ -280,8 +307,13 @@ def _vcf_qc(path: str) -> tuple[list, dict]:
         sid = _cell_value(r[sid_col]) if sid_col < len(r) else None
         if sid:
             rows[str(sid)] = {heads[j]: _cell_value(r[j]) if j < len(r) else None for j in cols}
-    cols = [j for j in cols if any(v.get(heads[j]) is not None for v in rows.values())]
+    if not any(x is not None for v in rows.values() for x in v.values()):
+        return [], {}
     return [heads[j] for j in cols], rows
+
+
+def _is_pass(text) -> bool:
+    return str(text or "").strip().lower().startswith("pass")
 
 
 def _is_fail(text) -> bool:
@@ -313,6 +345,7 @@ class Plan:
     statuses: dict = field(default_factory=lambda: {"fastp": {}, "hs": {}, "checklist": {}})
     vcf_head: list = field(default_factory=list)           # VCF QC sheet headers after Gen_ID (Status last, if any)
     vcf: dict = field(default_factory=dict)                # sample_id -> {header: value}
+    gender_reasons: dict = field(default_factory=dict)     # Gender Table reasons typed by hand
     qc_summary: dict | None = None                         # qc_summary.build(); None when it could not be built
     platform: str = ""
     label: str = ""
@@ -581,6 +614,9 @@ RED_TEXT, AMBER_TEXT, GREEN_TEXT, BLACK_TEXT = (200, 30, 30), (172, 128, 20), (5
 TITLE_BLUE, HEADING_BLUE = (54, 95, 145), (79, 129, 189)
 LAB, ACCEPTABLE = "Pass - Laboratory Threshold", "Pass - Acceptance Laboratory Threshold"
 BANDS = [("lab", LAB, GREEN_TEXT), ("acc", ACCEPTABLE, AMBER_TEXT), ("fail", "Fail", RED_TEXT)]
+VARIANT_COUNT = "Total variant count"
+MAPQ_LINE = "Excluded for low mapping quality (%)"  # HS metrics have no mapping quality score of their own
+IF_AVAILABLE = (MAPQ_LINE, "Target bases 0", "Target bases \u22655", "Ti/Tv")  # lines left out when no sample has a value
 LISTED_FAILS = 3  # failed samples given a line of their own under a metric
 
 
@@ -666,12 +702,21 @@ def _metric_results(plan: Plan) -> list:
         return values, f"{target:.{places}f}{unit} or more", lambda v: _band(v, lambda x: x >= target,
                                                                            lambda x: x >= 0.8 * target)
 
+    zero = numbers(plan.hs, "PCT_TARGET_BASES_0X")
+    for sid, v in numbers(plan.hs, "PCT_TARGET_BASES_1X", 100).items():
+        zero.setdefault(sid, 100 - v)  # as the BAM QC stage works it out
+
+    def shown_only(name, values, places):  # a range, no limit to judge it
+        return (name, "", values, lambda v: None, places, "{}", "")
+
     fold = numbers(plan.hs, "FOLD_ENRICHMENT")
     low = high = 0.0
     if fold:
         middle = median(fold.values())
         low, high = round(middle * 0.9, 1), round(middle * 1.1, 1)
-    variants = next((h for h in plan.vcf_head if "totalrecords" in _name_key(h)), None)
+
+    def vcf(head):  # by the whole heading: "% on-target" and "On-target" differ only by the %
+        return numbers(plan.vcf, next((h for h in plan.vcf_head if h.lower() == head.lower()), None))
 
     yields, yield_limit, yield_band = depth("total_gb", " GB", 1)
     reads, reads_limit, reads_band = depth("reads_m", "M", 0)
@@ -687,15 +732,18 @@ def _metric_results(plan: Plan) -> list:
          lambda v: _band(v, lambda x: x >= 90, lambda x: x >= 85), 1, "{}% Q30", "low base quality"),
         ("Mean target coverage (\u00d7)", "100\u00d7 or more", numbers(plan.hs, "MEAN_TARGET_COVERAGE"),
          lambda v: _band(v, lambda x: x >= 100, lambda x: x >= 80), 1, "{}\u00d7", "poor capture"),
+        shown_only(MAPQ_LINE, numbers(plan.hs, "PCT_EXC_MAPQ", 100), 2),
         ("Fold enrichment", f"trend {low:.1f}\u2013{high:.1f}", fold,
          lambda v: "lab" if low <= v <= high else "acc", 1, "{}", ""),
+        shown_only("Target bases 0\u00d7 (%)", zero, 2),
+        shown_only("Target bases \u22655\u00d7 (%)", numbers(plan.hs, "PCT_TARGET_BASES_5X", 100), 1),
         ("Target bases \u226520\u00d7 (%)", "95% or more", numbers(plan.hs, "PCT_TARGET_BASES_20X", 100),
          lambda v: _band(v, lambda x: x >= 95, lambda x: x >= 90), 1, "{}% at 20\u00d7", "poor capture"),
         ("Off-bait (%)", "15% or less", numbers(plan.hs, "PCT_OFF_BAIT", 100),
          lambda v: _band(v, lambda x: x <= 15, lambda x: x <= 25), 1, "{}% off-bait", "low capture efficiency"),
         ("Fold-80", "1.5 or less", numbers(plan.hs, "FOLD_80_BASE_PENALTY"),
          lambda v: _band(v, lambda x: x <= 1.5, lambda x: x <= 2.0), 2, "{} Fold-80", "uneven coverage"),
-        ("PASS variant count", "", numbers(plan.vcf, variants), lambda v: None, 0, "{}", ""),
+        *(shown_only(name, vcf(head), places) for name, head, places in VCF_SUMMARY),
     ]
     return [{"name": name, "limit": limit, "total": len(samples), "places": places, "fail_text": fail_text,
              "cause": cause,
@@ -726,7 +774,7 @@ def _app_failures(plan: Plan) -> dict:
 def _reason_prefixes() -> dict:
     """{how the app's reason for a failure starts: the summary metric it is about}."""
     out = {"MEAN_TARGET_COVERAGE": "Mean target coverage", "FOLD_ENRICHMENT": "Fold enrichment",
-           "PCT_TARGET_BASES_20X": "Target bases", "PCT_OFF_BAIT": "Off-bait", "FOLD_80_BASE_PENALTY": "Fold-80"}
+           "PCT_TARGET_BASES_20X": "Target bases \u226520", "PCT_OFF_BAIT": "Off-bait", "FOLD_80_BASE_PENALTY": "Fold-80"}
     names = {"total_gb": "Data yield", "reads_m": "Reads", "read_length": "Read length", "q30": "Q30"}
     for p in FT.load("exome")["parameters"]:
         if p["key"] in names:
@@ -764,7 +812,9 @@ def _follow_app(plan: Plan, metrics: list) -> tuple[list, dict, list, list]:
             other.append((name, "; ".join(left)))
         elif not why:
             other.append((name, "Status is Fail in the workbook"))
-    return ([m for m in metrics if not m["name"].startswith("Read length") or any(b == "fail" for _, _, b in m["values"])],
+    return ([m for m in metrics
+             if (not m["name"].startswith("Read length") or any(b == "fail" for _, _, b in m["values"]))
+             and (m["values"] or not m["name"].startswith(IF_AVAILABLE))],
             failed, gender, other)
 
 
@@ -787,15 +837,29 @@ def _counts(bands: list) -> list:
     return runs[1:]
 
 
+VCF_SUMMARY = (  # (summary line, column of the VCF QC sheet, decimals); shown as ranges, no limits to judge them
+    (VARIANT_COUNT, "Total records per VCF", 0), ("On-target variants", "On-target variants", 0),
+    ("% on-target", "% on-target variants", 1), ("Mean depth on target (\u00d7)", "Mean DP on-target (X)", 1),
+    ("Ti/Tv", "Ti/Tv", 2),
+)
+
+
+def _metric_stage(name: str) -> str:
+    if name.startswith(("Data yield", "Reads", "Read length", "Q30")):
+        return "Fastp"
+    return "VCF QC" if name in {line for line, _, _ in VCF_SUMMARY} else "HS Metrics"
+
+
 def _metric_runs(m: dict) -> list:
     head = [(f"{m['name']}: ", BLACK_TEXT, "B")]
     values = [v for _, v, _ in m["values"]]
     missing = m["total"] - len(values)
     if not values:
         return head + [("no data", BLACK_TEXT)]
-    if m["name"] == "PASS variant count":
-        gap = f" (no count for {missing} sample(s))" if missing else ""
-        return head + [("Pass", GREEN_TEXT), (gap, BLACK_TEXT)]
+    if all(band is None for _, _, band in m["values"]):
+        verdict = [("Pass", GREEN_TEXT), ("; ", BLACK_TEXT)] if m["name"] == VARIANT_COUNT else []
+        gap = f" (no value for {missing} sample(s))" if missing else ""
+        return head + verdict + [(f"range {_span(values, m['places'])}{gap}", BLACK_TEXT)]
     bands = [band for _, _, band in m["values"]]
     if set(bands) == {"lab"} and m["name"] != "Fold enrichment":
         runs = head + [(f"all {len(bands)} {LAB}", GREEN_TEXT)]
@@ -868,7 +932,9 @@ def _summary_items(plan: Plan) -> list:
     worst = _sample_bands(metrics) | dict.fromkeys(failed_by_app, "fail")
     total = len(_judged_samples(plan))
 
-    first = [(f"{total} sample{'' if total == 1 else 's'}: ", BLACK_TEXT)] + _counts(list(worst.values()))
+    fails = sum(band == "fail" for band in worst.values())
+    first = [(f"{total} sample{'' if total == 1 else 's'}: ", BLACK_TEXT), (f"{len(worst) - fails} Pass", GREEN_TEXT),
+             (", ", BLACK_TEXT), (f"{fails} Fail", RED_TEXT)]
     reads = [v for _, v, _ in by_name["Reads (M)"]["values"]]
     if reads:
         first += [(", with ", BLACK_TEXT), (f"{_span(reads, 0)}M reads", GREEN_TEXT), (" per sample", BLACK_TEXT)]
@@ -902,23 +968,39 @@ def _summary_items(plan: Plan) -> list:
         items.append(("bullet", [(ov["sentence"], BLACK_TEXT)]))
 
     items.append(("heading", [("Analysis", HEADING_BLUE)]))
-    for m in metrics:
-        items.append(("bullet", _metric_runs(m)))
-        failed = _failed(m)
-        for name, v in failed[:LISTED_FAILS]:
-            items.append(("sub", [(name, AMBER_TEXT, "U"), (": ", BLACK_TEXT),
-                                  (m["fail_text"].format(_shown(v, m["places"])), RED_TEXT),
-                                  (f", {m['cause']}", BLACK_TEXT)]))
-        if rest := failed[LISTED_FAILS:]:
-            listed = ", ".join(f"{_short_id(n)} ({_shown(v, m['places'])})" for n, v in rest)
-            items.append(("sub", [(f"{len(rest)} more fail: {listed}", BLACK_TEXT)]))
+    # the stage that recorded each reason, so a failure no metric line shows still sits under its own stage
+    stage_of = {r: st["heading"] for st in plan.qc_summary["stages"] for f in st["failures"] for r in f["reason"].split("; ")}
+    rest_by_stage: dict = {}
+    for name, why in other:
+        by: dict = {}
+        for r in why.split("; "):
+            by.setdefault(stage_of.get(r, "Other"), []).append(r)
+        for stage, reasons in by.items():
+            rest_by_stage.setdefault(stage, []).append((name, "; ".join(reasons)))
 
-    for title, fails in (("Gender (TRF / IGV)", gender), ("Other checks", other)):
-        if not fails:
+    for stage in ("Fastp", "HS Metrics", "Gender", "VCF QC", "Other"):
+        lines = [m for m in metrics if _metric_stage(m["name"]) == stage]
+        groups = [("Gender (TRF / IGV)", gender)] if stage == "Gender" else []
+        groups.append(("Other checks", rest_by_stage.get(stage, [])))
+        if not lines and not any(fails for _, fails in groups):
             continue
-        n = len({name for name, _ in fails})
-        items.append(("bullet", [(f"{title}: ", BLACK_TEXT, "B"), (f"{n} Fail", RED_TEXT)]))
-        items += [("sub", [(name, AMBER_TEXT, "U"), (": ", BLACK_TEXT), (why, RED_TEXT)]) for name, why in fails]
+        items.append(("stage", [(stage, BLACK_TEXT)]))
+        for m in lines:
+            items.append(("bullet", _metric_runs(m)))
+            failed = _failed(m)
+            for name, v in failed[:LISTED_FAILS]:
+                items.append(("sub", [(name, AMBER_TEXT, "U"), (": ", BLACK_TEXT),
+                                      (m["fail_text"].format(_shown(v, m["places"])), RED_TEXT),
+                                      (f", {m['cause']}", BLACK_TEXT)]))
+            if rest := failed[LISTED_FAILS:]:
+                listed = ", ".join(f"{_short_id(n)} ({_shown(v, m['places'])})" for n, v in rest)
+                items.append(("sub", [(f"{len(rest)} more fail: {listed}", BLACK_TEXT)]))
+        for title, fails in groups:
+            if not fails:
+                continue
+            n = len({name for name, _ in fails})
+            items.append(("bullet", [(f"{title}: ", BLACK_TEXT, "B"), (f"{n} Fail", RED_TEXT)]))
+            items += [("sub", [(name, AMBER_TEXT, "U"), (": ", BLACK_TEXT), (why, RED_TEXT)]) for name, why in fails]
 
     items.append(("heading", [("Recommendations", HEADING_BLUE)]))
     items += [("bullet", [(line, BLACK_TEXT)]) for line in _recommendations(plan, metrics)]
@@ -934,8 +1016,8 @@ def _summary_pages(pdf, plan: Plan):
     recommendations. No tables."""
     if not plan.qc_summary:
         return
-    looks = {"title": (20, 11, 0, "B"), "heading": (13, 7, 1.5, "B"), "bullet": (10, 4.7, 0, ""), "sub": (10, 4.7, 0, "")}
-    indent = {"title": 0, "heading": 0, "bullet": 7, "sub": 14}
+    looks = {"title": (20, 11, 0, "B"), "heading": (13, 7, 1.5, "B"), "stage": (11, 5.4, 0.8, "B"), "bullet": (10, 4.7, 0, ""), "sub": (10, 4.7, 0, "")}
+    indent = {"title": 0, "heading": 0, "stage": 3, "bullet": 7, "sub": 14}
     left, right = pdf.l_margin, pdf.r_margin
     pdf.set_right_margin(MARGIN)
     encoding, pdf.core_fonts_encoding = pdf.core_fonts_encoding, "windows-1252"  # for the en dash
@@ -950,7 +1032,7 @@ def _summary_pages(pdf, plan: Plan):
         if bold:
             pdf.set_font("Helvetica", "B", size)
         need = len(pdf.multi_cell(PAGE_W - MARGIN - x, line_h, text, dry_run=True, output="LINES")) * line_h
-        if y + gap + need + (line_h if kind == "heading" else 0) > BOTTOM:
+        if y + gap + need + {"heading": 2 * line_h, "stage": line_h}.get(kind, 0) > BOTTOM:
             pdf.add_page()
             y, gap = 8.0, 0
         y += gap
@@ -975,14 +1057,15 @@ def _summary_pages(pdf, plan: Plan):
 
 
 def _gender_pages(pdf, plan: Plan):
-    heads = ["S.No", "Sample_ID", "Sample_Name", "Description", "Gen_ID", "Gender_TRF", "Gender_IGV", "Status", "Reason"]
+    heads = ["S.No", "Sample_ID", "Sample_Name", "Description", "Gen_ID", "Gender_TRF", "Gender_IGV", "Status", "Reason for fail"]
     rows = []
     for i, s in enumerate(plan.samples, 1):
         trf, igv = s["gender_trf"], s["gender_igv"]
         check = "" if _is_ntc(s["sample_id"], s["gen_id"]) else C.gender_status(trf, igv)
         status = {"Match": "PASS", "Mismatch": "FAIL"}.get(check, "")
         rows.append([i, s["sample_id"], s["sample_name"], s["description"], s["gen_id"], trf, igv, status,
-                     f"TRF {trf}, IGV {igv}" if status == "FAIL" else ""])
+                     plan.gender_reasons.get(s["sample_id"])
+                     or (f"TRF {trf}, IGV {igv}" if status == "FAIL" else "-" if status == "PASS" else "")])
 
     def mismatch(i, j, row):
         return (200, 30, 30) if j in (5, 6, 7, 8) and _is_fail(row[7]) else None
@@ -1100,8 +1183,11 @@ def _fastp_pages(pdf, plan: Plan):
             res = None
         status = plan.statuses.get("fastp", {}).get(s["sample_id"], "")
         reason = ""
+        written = plan.statuses.get("fastp_reason", {}).get(s["sample_id"])  # may have been typed by hand
         if _is_fail(status):  # an Excel from before the Reason column: work it out from the thresholds
-            reason = plan.statuses.get("fastp_reason", {}).get(s["sample_id"]) or FT.explain(cfg, a, res)
+            reason = written or FT.explain(cfg, a, res)
+        elif _is_pass(status):
+            reason = written or "-"
         rows.append([i, s["sample_id"], s["sample_name"], s["gen_id"],
                      b.get("reads"), b.get("size"), b.get("q30"), b.get("total"),
                      a.get("reads"), a.get("size"), a.get("q30"), a.get("total"),
@@ -1110,7 +1196,7 @@ def _fastp_pages(pdf, plan: Plan):
     header = [[(f"{plat}Run-{plan.label} FASTP comparison", 14)],
               [("", 4), ("BEFORE FASTP", 4), ("AFTER FASTP", 4), ("", 2)],
               [(h, 1) for h in ("S_NO", "Sample_ID", "Sample_Name", "Genid") +
-               ("NUMBER OF READS", "SIZE OF READS", "Q30", "TOTAL DATA") * 2 + ("Status", "Reason")]]
+               ("NUMBER OF READS", "SIZE OF READS", "Q30", "TOTAL DATA") * 2 + ("Status", "Reason for fail")]]
     _table(pdf, f"RUN {plan.label} Exome FASTP Comparison", header, rows,
            [8, 28, 34, 28] + [24, 19, 17, 16] * 2 + [32, 46], font_size=6.5, row_h=4.2,
            cell_color=lambda i, j, row: (200, 30, 30) if _is_fail(row[12]) and j >= 8 else None,
@@ -1125,74 +1211,81 @@ def _vcf_value(v) -> str:
     return _fmt(v)
 
 
-def _two_lines(text: str) -> tuple[str, str]:
-    words = text.split()
-    best = min(range(1, len(words)), key=lambda i: abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))), default=0)
-    return (" ".join(words[:best]), " ".join(words[best:])) if best else ("", text)
-
-
 def _vcf_pages(pdf, plan: Plan):
+    """Metrics down the side and samples across, like the HS metrics table, in as many blocks as a page holds."""
     heads = plan.vcf_head
     if not heads or not any(plan.vcf.get(s["sample_id"]) for s in plan.samples):
         return
     status_head = next((h for h in heads if _name_key(h) in (_name_key(C.VCF_STATUS_HEAD), "status")), None)  # "status": older Excels
-    reason_head = next((h for h in heads if _name_key(h) == "reason"), None)  # its own table below, in full
+    reason_head = next((h for h in heads if _name_key(h) in REASON_KEYS), None)
     values = [h for h in heads if h not in (status_head, reason_head)]
-    per_table = 7  # + the Variant Table Status column
-    count = max(1, -(-len(values) // per_table))
-    per_table = -(-len(values) // count) if values else 1
-    chunks = [values[i:i + per_table] for i in range(0, len(values), per_table)] or [[]]
+    per_block, label_w, row_h, line_h, fs, gap = 10, 52.0, 2.85, 2.5, 5.8, 3.0
+    col_w = (PAGE_W - 2 * MARGIN - label_w) / per_block
+
+    def state(sid):
+        v = plan.vcf.get(sid) or {}
+        # an older Excel made with the criteria off has no status column: its samples were not checked
+        return v.get(status_head) if status_head else C.NOT_CHECKED if v else None
+
+    def wrapped(text):
+        pdf.set_font("Helvetica", "", fs - 0.5)
+        return pdf.multi_cell(col_w, line_h, _t(str(text or "")), dry_run=True, output="LINES") if text else []
+
+    blocks = []  # [(samples, name lines, reason lines, height)]
+    for start in range(0, len(plan.samples), per_block):
+        chunk = plan.samples[start:start + per_block]
+        names = [wrapped(s["sample_name"]) for s in chunk]
+        reasons = [wrapped("-" if _is_pass(state(s["sample_id"])) else (plan.vcf.get(s["sample_id"]) or {}).get(reason_head)) for s in chunk]
+        name_h = max(row_h, line_h * max(map(len, names)) + 0.6)
+        reason_h = max(row_h, line_h * max(map(len, reasons)) + 0.6) if reason_head else 0
+        height = name_h + reason_h + row_h * (len(values) + 3)  # + Sample_ID, Genid, status
+        blocks.append((start, chunk, names, reasons, name_h, reason_h, height))
+
+    pages, y = [[]], TOP
+    for block in blocks:
+        if pages[-1] and y + block[-1] > BOTTOM:
+            pages.append([])
+            y = TOP
+        pages[-1].append((y, block))
+        y += block[-1] + gap
+
+    def wrapped_row(x0, y, h, label, texts):
+        _cell(pdf, x0, y, label_w, h, label, bold=True)
+        pdf.set_font("Helvetica", "", fs - 0.5)
+        for k, lines in enumerate(texts):
+            x = x0 + label_w + k * col_w
+            pdf.rect(x, y, col_w, h)
+            for n, line in enumerate(lines):
+                pdf.set_xy(x, y + (h - line_h * len(lines)) / 2 + n * line_h)
+                pdf.cell(col_w, line_h, line, align="C")
+        pdf.set_font_size(fs)
+
     plat = f"{plan.platform} " if plan.platform else ""
-    for n, chunk in enumerate(chunks, 1):
-        cols = chunk + [C.VCF_STATUS_HEAD]
-        top = ("", "", "", "", *[_two_lines(h)[0] for h in cols])
-        bottom = ("S_NO", "Sample_ID", "Sample_Name", "Genid", *[_two_lines(h)[1] for h in cols])
-        rows = []
-        for i, s in enumerate(plan.samples, 1):
-            v = plan.vcf.get(s["sample_id"]) or {}
-            # an older Excel made with the criteria off has no status column: its samples were not checked
-            state = v.get(status_head) if status_head else C.NOT_CHECKED if v else None
-            rows.append([i, s["sample_id"], s["sample_name"], s["gen_id"]] + [_vcf_value(v.get(h)) for h in chunk] + [_vcf_value(state)])
-        w = (PAGE_W - 2 * MARGIN - 110) / max(len(cols), 1)
-        title = f"{plat}Run-{plan.label} VCF QC" + (f" ({n}/{len(chunks)})" if len(chunks) > 1 else "")
-        status_at = 4 + len(cols) - 1
-        _table(pdf, title, [[(t, 1) for t in top], [(t, 1) for t in bottom]], rows,
-               [9, 33, 38, 30] + [min(w, 34)] * len(cols), font_size=6.5, row_h=4.2,
-               cell_color=lambda i, j, row: (200, 30, 30) if j == status_at and _is_fail(row[j]) else None)
-    _vcf_reason_pages(pdf, plan, f"{plat}Run-{plan.label} VCF QC - Reason", status_head, reason_head)
+    for page in pages:
+        _slide(pdf, f"{plat}Run-{plan.label} VCF QC")
+        for y, (start, chunk, names, reasons, name_h, reason_h, _height) in page:
+            pdf.set_font("Helvetica", "", fs)
+            x0 = (PAGE_W - label_w - col_w * len(chunk)) / 2  # a short last block sits in the middle
 
+            def row(label, texts, fill=None, bold=False, colors=None):
+                nonlocal y
+                _cell(pdf, x0, y, label_w, row_h, label, fill=fill, bold=True)
+                for k, text in enumerate(texts):
+                    _cell(pdf, x0 + label_w + k * col_w, y, col_w, row_h, text, fill=fill, bold=bold,
+                          color=colors[k] if colors else (0, 0, 0))
+                y += row_h
 
-def _vcf_reason_pages(pdf, plan: Plan, title: str, status_head, reason_head):
-    """Variant Table Status and the full Reason of each sample; a long reason wraps and its row grows."""
-    widths = [9, 33, 38, 30, 28]
-    widths.append(PAGE_W - 2 * MARGIN - sum(widths))
-    head = ["S_NO", "Sample_ID", "Sample_Name", "Genid", C.VCF_STATUS_HEAD, "Reason"]
-    line_h, y = 3.2, BOTTOM
-    for i, s in enumerate(plan.samples, 1):
-        v = plan.vcf.get(s["sample_id"]) or {}
-        state = v.get(status_head) if status_head else C.NOT_CHECKED if v else None
-        pdf.set_font("Helvetica", "", 6.5)
-        lines = pdf.multi_cell(widths[-1], line_h, _t(str(v.get(reason_head) or "")), dry_run=True, output="LINES") or [""]
-        h = max(4.2, line_h * len(lines) + 1)
-        if y + h > BOTTOM:
-            _slide(pdf, title)
-            pdf.set_font("Helvetica", "", 6.5)
-            x, y = MARGIN, TOP
-            for text, w in zip(head, widths):
-                _cell(pdf, x, y, w, 4.4, text, fill=YELLOW, bold=True)
-                x += w
-            y += 4.4
-        x = MARGIN
-        pdf.set_font("Helvetica", "", 6.5)
-        for j, (val, w) in enumerate(zip([i, s["sample_id"], s["sample_name"], s["gen_id"], state], widths)):
-            _cell(pdf, x, y, w, h, _vcf_value(val), color=(200, 30, 30) if j == 4 and _is_fail(val) else (0, 0, 0))
-            x += w
-        pdf.rect(x, y, widths[-1], h)
-        pdf.set_font("Helvetica", "", 6.5)
-        for n, line in enumerate(lines):
-            pdf.set_xy(x, y + 0.5 + n * line_h)
-            pdf.cell(widths[-1], line_h, line)
-        y += h
+            row("Sample_ID (S_NO)", [f"{s['sample_id']} ({start + k})" for k, s in enumerate(chunk, 1)], fill=YELLOW, bold=True)
+            wrapped_row(x0, y, name_h, "Sample_Name", names)
+            y += name_h
+            row("Genid", [s["gen_id"] for s in chunk])
+            for head in values:
+                row(head, [_vcf_value((plan.vcf.get(s["sample_id"]) or {}).get(head)) for s in chunk])
+            states = [state(s["sample_id"]) for s in chunk]
+            row(C.VCF_STATUS_HEAD, [_vcf_value(v) for v in states], fill=HEADER_GREEN, bold=True,
+                colors=[(200, 30, 30) if _is_fail(v) else (0, 0, 0) for v in states])
+            if reason_h:
+                wrapped_row(x0, y, reason_h, "Reason for fail", reasons)
 
 
 def _hs_pages(pdf, plan: Plan):
@@ -1236,14 +1329,15 @@ def _hs_pages(pdf, plan: Plan):
                   color=(200, 30, 30) if _is_fail(st) else (0, 0, 0))
         y += row_h
         reason_h = row_h * 5
-        _cell(pdf, x0, y, label_w, reason_h, "Reason", bold=True)
+        _cell(pdf, x0, y, label_w, reason_h, "Reason for fail", bold=True)
         pdf.set_font(style="")
         pdf.set_font_size(fs - 0.8)
         line_h = reason_h / 6
         for k, sid in enumerate(chunk):
             x = x0 + label_w + k * col_w
             pdf.rect(x, y, col_w, reason_h)
-            text = _t(plan.statuses.get("hs_reason", {}).get(sid, ""))
+            passed = _is_pass(plan.statuses.get("hs", {}).get(sid))
+            text = _t(plan.statuses.get("hs_reason", {}).get(sid, "")) or ("-" if passed else "")
             if not text:
                 continue
             lines = pdf.multi_cell(col_w, line_h, text, dry_run=True, output="LINES")

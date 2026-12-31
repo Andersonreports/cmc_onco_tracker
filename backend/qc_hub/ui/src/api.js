@@ -193,6 +193,19 @@ function autoPdfQuery(params) {
   return q.toString();
 }
 
+// The server's proxy refuses a request over 1 MB, so files go up in groups that stay under it.
+const BATCH_BYTES = 900 * 1024;
+function uploadBatches(files) {
+  const batches = [];
+  let size = 0;
+  for (const f of files) {
+    if (!batches.length || size + f.size > BATCH_BYTES) { batches.push([]); size = 0; }
+    batches[batches.length - 1].push(f);
+    size += f.size;
+  }
+  return batches;
+}
+
 export const api = {
   me: () => request("/api/auth/me"),
   changePassword: (old_password, new_password) =>
@@ -225,6 +238,12 @@ export const api = {
   },
   // The Pre-processing stage: the saved sequencer run summary, read into totals + AND-TP / CAG-TP samples.
   ppRunSummary: (run) => request(`/api/preprocessing/${encodeURIComponent(run)}/run-summary/report`),
+  ppSaveReason: (run, sample, reason) => request(`/api/preprocessing/${encodeURIComponent(run)}/run-summary/reason`, { method: "PUT", json: { sample, reason } }),
+  ppRunSummaryPdf: async (run) => {
+    const res = await fetch(`${BASE}/api/preprocessing/${encodeURIComponent(run)}/run-summary/pdf`, { headers: authHeaders() });
+    if (!res.ok) throw new Error("Could not create the QC report.");
+    return res.blob();
+  },
   ppFileUrl: (run, wf, name) => `${BASE}/api/preprocessing/${encodeURIComponent(run)}/${wf}/files/${encodeURIComponent(name)}`,
 
   listRuns: () => request("/api/runs"),
@@ -249,10 +268,17 @@ export const api = {
   autoPdfAnalyse: (runNumber, seed, folders) =>
     request(`/api/runs/${encodeURIComponent(runNumber)}/auto-pdf?${autoPdfQuery({ seed, ...folders })}`),
   // Uploads a Before/After FastQC folder from the user's computer (only the *_fastqc.zip files).
-  autoPdfUploadFolder: (runNumber, side, files) => {
-    const form = new FormData();
-    for (const f of files) form.append("files", f, f.webkitRelativePath || f.name);
-    return request(`/api/runs/${encodeURIComponent(runNumber)}/auto-pdf/upload/${side}`, { method: "POST", form });
+  autoPdfUploadFolder: async (runNumber, side, files, onProgress) => {
+    const batches = uploadBatches(files);
+    let result = null;
+    for (const [part, batch] of batches.entries()) {
+      const form = new FormData();
+      for (const f of batch) form.append("files", f, f.webkitRelativePath || f.name);
+      const last = part === batches.length - 1;
+      result = await request(`/api/runs/${encodeURIComponent(runNumber)}/auto-pdf/upload/${side}?part=${part}&last=${last}`, { method: "POST", form });
+      onProgress?.((part + 1) / batches.length);
+    }
+    return result;
   },
   autoPdfPreview: async (runNumber, seed, folders) => {
     const res = await fetch(`${BASE}/api/runs/${encodeURIComponent(runNumber)}/auto-pdf/preview?${autoPdfQuery({ seed, ...folders })}`, {
@@ -322,6 +348,7 @@ export const api = {
     dashboard() { return request("/api/checklist-tracker/dashboard"); },
     details(run_number, sample_ids) { return request("/api/checklist-tracker/details", { method: "POST", json: { run_number, sample_ids } }); },
     saveTeam(names) { return request("/api/checklist-tracker/team", { method: "PUT", json: { names } }); },
+    assignSamples(selection, fields) { return request("/api/checklist-tracker/assign", { method: "PUT", json: { selection, fields } }); },
     updateSample(run_number, sample_id, fields) { return request("/api/checklist-tracker/sample", { method: "PUT", json: { run_number, sample_id, fields } }); },
   },
   consolidated: {
@@ -352,11 +379,11 @@ export const api = {
       form.append("file", file);
       return request(`${this.base(run)}/stages/checklist/gender/upload`, { method: "POST", form });
     },
-    /** One batch of fastp .html reports (XHR so the page can show upload progress). */
-    uploadFastpHtml(run, files, onProgress) {
+    /** One request of fastp .html reports (XHR so the page can show upload progress). */
+    uploadFastpBatch(run, files, onProgress) {
       return new Promise((resolve, reject) => {
         const form = new FormData();
-        [].concat(files).forEach((f) => form.append("files", f));
+        files.forEach((f) => form.append("files", f));
         const xhr = new XMLHttpRequest();
         xhr.open("POST", `${BASE}${this.base(run)}/stages/fastp/html/upload`);
         Object.entries(authHeaders()).forEach(([k, v]) => xhr.setRequestHeader(k, v));
@@ -371,14 +398,39 @@ export const api = {
         xhr.send(form);
       });
     },
+    /** Any number of reports, one batch after another; `onBatch` gets each reply, so what arrived stays visible if a later one fails. */
+    async uploadFastpHtml(run, files, onProgress, onBatch) {
+      const list = [].concat(files);
+      const total = list.reduce((n, f) => n + f.size, 0) || 1;
+      const sum = { added: 0, replaced: 0, notes: [], state: null };
+      let sent = 0;
+      for (const batch of uploadBatches(list)) {
+        const size = batch.reduce((n, f) => n + f.size, 0);
+        const r = await this.uploadFastpBatch(run, batch, (p) => onProgress?.((sent + p * size) / total));
+        sent += size;
+        sum.added += r.added;
+        sum.replaced += r.replaced;
+        sum.notes.push(...r.notes);
+        sum.state = r.state;
+        onBatch?.(r);
+      }
+      return sum;
+    },
     uploadVcf(run, files) {
       const form = new FormData();
       [].concat(files).forEach((f) => form.append("files", f));
       return request(`${this.base(run)}/stages/vcf/upload`, { method: "POST", form });
     },
+    uploadSnv(run, file) {
+      const form = new FormData();
+      form.append("file", file);
+      return request(`${this.base(run)}/stages/snv/upload`, { method: "POST", form });
+    },
+    clearSnv(run) { return request(`${this.base(run)}/stages/snv`, { method: "DELETE" }); },
     saveVcf(run, rows) { return request(`${this.base(run)}/stages/vcf`, { method: "PUT", json: { rows } }); },
     rematchVcf(run) { return request(`${this.base(run)}/stages/vcf/rematch`, { method: "POST" }); },
     clearVcf(run, name) { return request(`${this.base(run)}/stages/vcf/files${name ? `?name=${encodeURIComponent(name)}` : ""}`, { method: "DELETE" }); },
+    saveReason(run, stage, sample_id, reason) { return request(`${this.base(run)}/stages/reason`, { method: "PUT", json: { stage, sample_id, reason } }); },
     saveFastpReview(run, rows) { return request(`${this.base(run)}/stages/fastp/review`, { method: "PUT", json: { rows } }); },
     saveFastpStatus(run, rows) { return request(`${this.base(run)}/stages/fastp/status`, { method: "PUT", json: { rows } }); },
     saveQcStatus(run, stage, rows) { return request(`${this.base(run)}/stages/${stage}/qc-status`, { method: "PUT", json: { rows } }); },

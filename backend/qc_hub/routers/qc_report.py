@@ -18,11 +18,12 @@ from fpdf.fonts import FontFace
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import models
+from .. import models, run_summary
 from ..database import get_db
 from ..deps import require_role
 from ..workflow import STAGE_BY_ID, STAGE_INDEX, LEGACY_STAGE_ALIAS
 from ..shared_export import save_export  # every exported file is also kept on the shared drive
+from ..tenancy import DEFAULT_ORG, current_org
 from .dashboard import _approved_run_numbers
 
 router = APIRouter(prefix="/api/qc-report", tags=["qc-report"])
@@ -221,6 +222,64 @@ def _fit_widths(bounds: list[tuple[float, float]], usable: float) -> list[float]
     return [l + spare * w / sum(want) for l, w in zip(lo, want)]
 
 
+def _new_report(page_format: str) -> _ReportPDF:
+    """A portrait report with the Anderson header and footer banners on every page, first page added."""
+    pdf = _ReportPDF(orientation="P", format=page_format)
+    pdf.alias_nb_pages()
+    pdf.set_margins(10, 10, 10)
+    pdf.header_path = _header_image()
+    if pdf.header_path:
+        pdf.header_box = _fit_banner(pdf.header_path, pdf.w, pdf.h * 0.25)
+    pdf.footer_path = _footer_image()
+    if pdf.footer_path:
+        pdf.footer_box = _fit_banner(pdf.footer_path, pdf.w, pdf.h * 0.2)
+    footer_h = pdf.footer_box[1] if pdf.footer_box else 0
+    # Tables break onto a new page before they reach the footer banner.
+    pdf.set_auto_page_break(auto=True, margin=footer_h + 12)
+    pdf.add_page()
+    return pdf
+
+
+def _title_block(pdf: FPDF, usable: float, title: str):
+    """Centred title over a thin rule; generation date in the top-right corner."""
+    x0 = pdf.l_margin
+    y = pdf.get_y()
+    pdf.set_xy(x0, y + 1.5)
+    pdf.set_font("Helvetica", "", 8)
+    pdf.set_text_color(100, 100, 100)
+    pdf.cell(usable, 5, _pdf_text(f"Generated on: {datetime.now().strftime('%d %b %Y, %H:%M')}"), align="R")
+    pdf.set_xy(x0, y)
+    pdf.set_font("Helvetica", "B", 17)
+    pdf.set_text_color(*NAVY)
+    pdf.cell(usable, 9, title, align="C", new_x="LMARGIN", new_y="NEXT")
+    y = pdf.get_y() + 1
+    pdf.set_draw_color(*ORANGE)
+    pdf.set_line_width(0.7)
+    pdf.line(x0 + usable * 0.4, y, x0 + usable * 0.6, y)
+    pdf.set_y(y + 7)
+
+
+def _run_band(pdf: FPDF, usable: float, run_number: str, samples: int):
+    """Run name on the left, its sample count on the right."""
+    x0 = pdf.l_margin
+    y = pdf.get_y()
+    pdf.set_fill_color(236, 240, 246)
+    pdf.rect(x0, y, usable, 8, style="F")
+    pdf.set_fill_color(*NAVY)
+    pdf.rect(x0, y, 1.4, 8, style="F")
+    pdf.set_xy(x0 + 4, y)
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.set_text_color(*NAVY)
+    pdf.cell(usable / 2, 8, _pdf_text(run_number))
+    pdf.set_xy(x0 + usable / 2, y)
+    pdf.set_font("Helvetica", "", 8.5)
+    pdf.set_text_color(60, 60, 60)
+    pdf.cell(usable / 2 - 4, 8, _pdf_text(f"Samples: {samples}"), align="R")
+    pdf.set_text_color(0, 0, 0)
+    pdf.set_fill_color(255, 255, 255)  # the table below has no fill
+    pdf.set_y(y + 10.5)
+
+
 def _build_pdf(sections: list[tuple[models.Run, list[dict]]], keys: list[str], generated_by: str) -> bytes:
     def plan(font_size: float):
         out = []
@@ -242,61 +301,15 @@ def _build_pdf(sections: list[tuple[models.Run, list[dict]]], keys: list[str], g
     if not a4:
         font_size, plans = 8, plan(8)
 
-    pdf = _ReportPDF(orientation="P", format="A4" if a4 else "A3")
-    pdf.alias_nb_pages()
-    pdf.set_margins(10, 10, 10)
+    pdf = _new_report("A4" if a4 else "A3")
     usable = pdf.w - 20
-
-    pdf.header_path = _header_image()
-    if pdf.header_path:
-        pdf.header_box = _fit_banner(pdf.header_path, pdf.w, pdf.h * 0.25)
-    pdf.footer_path = _footer_image()
-    if pdf.footer_path:
-        pdf.footer_box = _fit_banner(pdf.footer_path, pdf.w, pdf.h * 0.2)
-    footer_h = pdf.footer_box[1] if pdf.footer_box else 0
-    # Tables break onto a new page before they reach the footer banner.
-    pdf.set_auto_page_break(auto=True, margin=footer_h + 12)
-    pdf.add_page()
-
     x0 = pdf.l_margin
-
-    # ---- title block: centred title, thin rule; generation date in the top-right corner ----
-    y = pdf.get_y()
-    pdf.set_xy(x0, y + 1.5)
-    pdf.set_font("Helvetica", "", 8)
-    pdf.set_text_color(100, 100, 100)
-    pdf.cell(usable, 5, _pdf_text(f"Generated on: {datetime.now().strftime('%d %b %Y, %H:%M')}"), align="R")
-    pdf.set_xy(x0, y)
-    pdf.set_font("Helvetica", "B", 17)
-    pdf.set_text_color(11, 52, 98)
-    pdf.cell(usable, 9, "QC REPORT", align="C", new_x="LMARGIN", new_y="NEXT")
-    y = pdf.get_y() + 1
-    pdf.set_draw_color(240, 130, 30)
-    pdf.set_line_width(0.7)
-    pdf.line(x0 + usable * 0.4, y, x0 + usable * 0.6, y)
-    pdf.set_y(y + 7)
+    _title_block(pdf, usable, "QC REPORT")
 
     for run, rows, cols, bounds in plans:
         if pdf.will_page_break(30):
             pdf.add_page()
-        # ---- run band: run name on the left, its facts on the right ----
-        y = pdf.get_y()
-        pdf.set_fill_color(236, 240, 246)
-        pdf.rect(x0, y, usable, 8, style="F")
-        pdf.set_fill_color(11, 52, 98)
-        pdf.rect(x0, y, 1.4, 8, style="F")
-        pdf.set_xy(x0 + 4, y)
-        pdf.set_font("Helvetica", "B", 10.5)
-        pdf.set_text_color(11, 52, 98)
-        pdf.cell(usable / 2, 8, _pdf_text(f"{run.run_number}"))
-        pdf.set_xy(x0 + usable / 2, y)
-        pdf.set_font("Helvetica", "", 8.5)
-        pdf.set_text_color(60, 60, 60)
-        pdf.cell(usable / 2 - 4, 8, _pdf_text(
-            f"Samples: {len(rows)}"), align="R")
-        pdf.set_text_color(0, 0, 0)
-        pdf.set_fill_color(255, 255, 255)  # the table below has no fill
-        pdf.set_y(y + 10.5)
+        _run_band(pdf, usable, run.run_number, len(rows))
         if not rows or not cols:
             pdf.set_font("Helvetica", "I", 9)
             pdf.cell(0, 6, "No sample data for the selected columns." if rows
@@ -334,6 +347,7 @@ def _build_pdf(sections: list[tuple[models.Run, list[dict]]], keys: list[str], g
 
 NAVY = (11, 52, 98)
 ORANGE = (240, 130, 30)
+GREEN, RED = (30, 130, 76), (190, 40, 40)
 
 
 def _test_of(row: dict) -> str:
@@ -376,28 +390,9 @@ def _simple_table(pdf: FPDF, usable: float, heads: list[str], body: list[list], 
     pdf.ln(5)
 
 
-def _overall_summary(pdf: FPDF, sections: list[tuple[models.Run, list[dict]]], usable: float):
-    """Closing page-section after every run: totals, QC pass/fail, and tests grouped."""
+def _tiles(pdf: FPDF, usable: float, tiles: list):
+    """Headline figures side by side: [(label, value, colour)]."""
     x0 = pdf.l_margin
-    all_rows = [r for _, rows in sections for r in rows]
-    n_tests = len({_test_of(r) for r in all_rows})
-    # Summary and signature share one page: start a fresh page if both won't fit here.
-    if pdf.will_page_break(10 + 24 + 8 + (n_tests + 2) * 8 + 62):
-        pdf.add_page()
-    pdf.set_x(x0)
-    names = ", ".join(run.run_number for run, _ in sections)
-    _section_band(pdf, x0, usable, f"Overall Summary : {names}")
-
-
-    total = len(all_rows)
-    passed = sum(1 for r in all_rows if r.get(QC_STATUS) == "Pass")
-    failed = sum(1 for r in all_rows if r.get(QC_STATUS) == "Fail")
-    rate = f"{passed * 100 / total:.1f}%" if total else "-"
-
-    # ---- headline tiles ----
-    tiles = [("Total Samples", total, NAVY),
-             ("QC Pass", passed, (30, 130, 76)), ("QC Fail", failed, (190, 40, 40)),
-             ("Pass Rate", rate, ORANGE)]
     gap = 3
     tw = (usable - gap * (len(tiles) - 1)) / len(tiles)
     y = pdf.get_y()
@@ -419,6 +414,28 @@ def _overall_summary(pdf: FPDF, sections: list[tuple[models.Run, list[dict]]], u
     pdf.set_text_color(0, 0, 0)
     pdf.set_y(y + 24)
 
+
+def _overall_summary(pdf: FPDF, sections: list[tuple[models.Run, list[dict]]], usable: float):
+    """Closing page-section after every run: totals, QC pass/fail, and tests grouped."""
+    x0 = pdf.l_margin
+    all_rows = [r for _, rows in sections for r in rows]
+    n_tests = len({_test_of(r) for r in all_rows})
+    # Summary and signature share one page: start a fresh page if both won't fit here.
+    if pdf.will_page_break(10 + 24 + 8 + (n_tests + 2) * 8 + 62):
+        pdf.add_page()
+    pdf.set_x(x0)
+    names = ", ".join(run.run_number for run, _ in sections)
+    _section_band(pdf, x0, usable, f"Overall Summary : {names}")
+
+
+    total = len(all_rows)
+    passed = sum(1 for r in all_rows if r.get(QC_STATUS) == "Pass")
+    failed = sum(1 for r in all_rows if r.get(QC_STATUS) == "Fail")
+    rate = f"{passed * 100 / total:.1f}%" if total else "-"
+
+    _tiles(pdf, usable, [("Total Samples", total, NAVY), ("QC Pass", passed, GREEN), ("QC Fail", failed, RED),
+                         ("Pass Rate", rate, ORANGE)])
+
     # ---- tests grouped ----
     pdf.set_font("Helvetica", "B", 9)
     pdf.set_text_color(*NAVY)
@@ -439,7 +456,7 @@ def _overall_summary(pdf: FPDF, sections: list[tuple[models.Run, list[dict]]], u
 def _signature_block(pdf: FPDF, usable: float, generated_by: str):
     """Approval signatures, kept together on one page."""
     x0 = pdf.l_margin
-    if pdf.will_page_break(62):
+    if pdf.will_page_break(72):  # the band, the sentence and the three signature boxes down to "Date"
         pdf.add_page()
     pdf.set_x(x0)
     _section_band(pdf, x0, usable, "Approval & Signature")
@@ -513,3 +530,79 @@ def download_qc_report_pdf(
         pdf, media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# (heading, value of a sample, width in mm) - they fill an A4 portrait page
+_PREPROCESSING_COLS = [
+    ("S.No", None, 8), ("Sample_ID", "sample", 31), ("Reads (M)", "output_reads", 15), ("Yield (Gb)", "yield_gb", 14),
+    ("Q30 (%)", "q30", 13), ("Q40 (%)", "q40", 13), ("GC (%)", "gc", 12), ("N (%)", "n", 10),
+    ("Demux (%)", "demultiplex", 14), ("QC Status", "status", 14), ("Reason for fail", "reason", 46),
+]
+
+
+def _plain(text) -> str:
+    return str(text).replace("\u2013", "-").replace("\u2265", ">=").replace("\u2264", "<=")
+
+
+# Who signs "Prepared by" on the Pre-processing report, whoever downloads it. Other organizations: the downloader.
+PREPARED_BY = {DEFAULT_ORG: "Tamilarasu Pandian"}
+
+
+def build_preprocessing_pdf(run_number: str, report: dict, generated_by: str) -> bytes:
+    """The Pre-processing stage of one run (run_summary.parse) as a QC report: every library with its status,
+    the run totals, the pass / fail counts and the signatures."""
+    pdf = _new_report("A4")
+    usable = pdf.w - 20
+    samples = report["samples"]
+    _title_block(pdf, usable, "PRE-PROCESSING QC REPORT")
+    _run_band(pdf, usable, run_number, len(samples))
+
+    def value(sample: dict, key: str, number: int) -> str:
+        if key is None:
+            return str(number)
+        passed = sample["status"]["pass"]
+        if key == "status":
+            return "Pass" if passed else "Fail" if passed is False else "-"
+        if key == "reason":
+            return _plain(sample.get("reason_typed") or ("-" if passed else sample.get("reason") or "-"))
+        v = sample.get(key)
+        if key == "sample" or v is None:
+            return v if v is not None else "-"
+        return f"{v / 1e6 if key == 'output_reads' else v:.2f}"
+
+    pdf.set_font("Helvetica", "", 7)
+    pdf.set_draw_color(0, 0, 0)
+    pdf.set_line_width(0.2)
+    with pdf.table(col_widths=tuple(c[2] for c in _PREPROCESSING_COLS), width=usable, text_align="CENTER",
+                   v_align="MIDDLE", line_height=3.4, padding=1.0,
+                   headings_style=FontFace(emphasis="BOLD", color=(0, 0, 0)), borders_layout="ALL") as table:
+        head = table.row()
+        for title, _, _ in _PREPROCESSING_COLS:
+            head.cell(title)
+        for i, sample in enumerate(samples, 1):
+            row = table.row()
+            for _, key, _ in _PREPROCESSING_COLS:
+                text = value(sample, key, i)
+                row.cell(_pdf_text(text), style=FontFace(color=RED) if text == "Fail" else None)
+    pdf.ln(6)
+
+    pdf.add_page()  # the summary starts its own page, after the sample table
+    _section_band(pdf, pdf.l_margin, usable, f"Overall Summary : {run_number}")
+    counts = report["counts"]
+    _tiles(pdf, usable, [("Total Samples", len(samples), NAVY), ("QC Pass", counts["pass"], GREEN),
+                         ("QC Fail", counts["fail"], RED),
+                         ("Pass Rate", f"{counts['pass'] * 100 / len(samples):.1f}%" if samples else "-", ORANGE)])
+    tiers = [[_plain(t["label"]), counts["by_tier"].get(t["key"], 0)] for t in report["config"]["tiers"]]
+    _simple_table(pdf, usable, ["Status", "Samples"], tiers, (usable * 0.7, usable * 0.3))
+
+    totals = report["totals"]
+    reads = run_summary._num(totals.get("Output Reads"))
+    run_totals = [("Output Reads (M)", f"{reads / 1e6:.1f}" if reads else None), ("Yield (Gb)", totals.get("Yield(Gb)")),
+                  ("Q30 (%)", totals.get("Q30(%)")), ("Q40 (%)", totals.get("Q40(%)")), ("GC (%)", totals.get("GC(%)")),
+                  ("N (%)", totals.get("N(%)")), ("Demultiplex (%)", totals.get("Demultiplex(%)"))]
+    if pdf.will_page_break(24):
+        pdf.add_page()
+    _simple_table(pdf, usable, [k for k, _ in run_totals], [[v for _, v in run_totals]],
+                  tuple(usable / len(run_totals) for _ in run_totals))
+    _signature_block(pdf, usable, PREPARED_BY.get(current_org.get(), generated_by))
+    return bytes(pdf.output())

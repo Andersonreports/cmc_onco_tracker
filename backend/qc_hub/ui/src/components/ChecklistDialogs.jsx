@@ -137,6 +137,142 @@ function MatchCard({ s, labels, team, onSaved, detail, showAll }) {
   );
 }
 
+/** Assigns the hand-over details to the samples picked by searching; a field left at "no change" is not touched. */
+export function AssignDialog({ initial, current = null, samples, labels, team, onSaved, onClose }) {
+  const idOf = (s) => `${s.run_number}:${s.sample_id}`;
+  const open = samples.find((s) => s.sample_id === current); // the checklist on screen, when opened from one
+  const [picked, setPicked] = useState(() => new Set((open ? [open] : samples.filter(initial)).map(idOf)));
+  const [q, setQ] = useState("");
+  const [form, setForm] = useState({});
+  const [other, setOther] = useState(false); // "Other" picked for the project file status
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const listed = samples.filter((s) => picked.has(idOf(s)));
+  const term = q.trim().toLowerCase();
+  const found = term ? samples.filter((s) => [s.anderson_id, s.gen_id, s.sample_name, s.sample_id, s.run_number].some((v) => String(v || "").toLowerCase().includes(term))) : [];
+  const allFound = found.length > 0 && found.every((s) => picked.has(idOf(s)));
+  const pick = (rows, on) => setPicked((p) => { const n = new Set(p); rows.forEach((s) => (on ? n.add(idOf(s)) : n.delete(idOf(s)))); return n; });
+  const chosen = Object.fromEntries(FIELDS.filter((f) => (form[f] || "").trim()).map((f) => [f, form[f]]));
+  const replaced = listed.filter((s) => Object.entries(chosen).some(([f, v]) => s.extra[f] && s.extra[f] !== v)).length;
+  const set = (f, v) => setForm((x) => ({ ...x, [f]: v }));
+
+  const save = async () => {
+    setBusy(true); setError(null);
+    const selection = {};
+    listed.forEach((s) => { (selection[s.run_number] ||= []).push(s.sample_id); });
+    try { await api.checklistTracker.assignSamples(selection, chosen); await onSaved(); onClose(); }
+    catch (e) { setError(e.message); setBusy(false); }
+  };
+  return (
+    <Modal wide expandable title="Assign checklists" onClose={onClose}
+      subtitle={`${listed.length} sample${listed.length === 1 ? "" : "s"} selected`}>
+      <div className="px-5 py-4 space-y-3">
+        {error && <Alert kind="error" onDismiss={() => setError(null)}>{error}</Alert>}
+        {open && (
+          <div role="group" aria-label="Which checklists" className="flex flex-wrap gap-2">
+            {[[`This checklist (${open.anderson_id || open.sample_id})`, [open]], [`All ticked samples (${samples.filter(initial).length})`, samples.filter(initial)]].map(([text, rows]) => {
+              const on = rows.length === picked.size && rows.every((s) => picked.has(idOf(s)));
+              return (
+                <button key={text} type="button" aria-pressed={on} onClick={() => setPicked(new Set(rows.map(idOf)))}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold ${on ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-600 hover:border-brand-400"}`}>
+                  {text}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div>
+          <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} className={inputCls}
+            placeholder="Search samples by Anderson ID, Gen ID, name or run…" aria-label="Search samples" />
+          {term && (
+            <div className="mt-2 rounded-lg border border-slate-300">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs">
+                <span className="text-slate-500">{found.length} found{found.length > 50 ? " · first 50 shown" : ""}</span>
+                {found.length > 0 && (
+                  <button type="button" className="font-semibold text-brand-700 hover:underline" onClick={() => pick(found, !allFound)}>
+                    {allFound ? "Unselect" : "Select"} all {found.length}
+                  </button>
+                )}
+              </div>
+              <div className="max-h-44 overflow-auto divide-y divide-slate-100">
+                {found.slice(0, 50).map((s) => (
+                  <label key={idOf(s)} className="flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-slate-50">
+                    <input type="checkbox" className="h-4 w-4 rounded border-slate-300 accent-brand-700" checked={picked.has(idOf(s))} onChange={(e) => pick([s], e.target.checked)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold text-slate-800">{s.anderson_id || s.sample_id}</span>
+                      <span className="block truncate text-xs text-slate-500">{[s.gen_id, s.sample_name].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="font-mono text-xs text-slate-500">{s.run_number}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {listed.length > 0 && (
+            <button type="button" className="mt-1.5 text-xs font-semibold text-slate-600 hover:underline" onClick={() => setPicked(new Set())}>Clear selection</button>
+          )}
+        </div>
+        {listed.length === 1 && (
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold tabular-nums tracking-tight text-slate-900">{listed[0].anderson_id || listed[0].sample_id}</span>
+              <span className="text-sm text-slate-500">· Gen ID <b className="text-slate-700">{listed[0].gen_id || "—"}</b></span>
+              <span className="rounded-md bg-teal-700 text-white font-mono font-bold text-xs px-2 py-0.5">{listed[0].run_number}</span>
+              {listed[0].qc && <span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${listed[0].qc === "PASS" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{listed[0].qc}</span>}
+              <span className="text-xs text-slate-400 truncate">{listed[0].sample_name}</span>
+            </div>
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+        {FIELDS.map((f) => (
+          <div key={f}>
+            <label className="block">
+              <span className="block text-xs font-semibold text-slate-600 mb-1">{labels[f]}</span>
+              <select className={inputCls} value={YES_NO.has(f) && other ? "Other" : form[f] || ""}
+                onChange={(e) => { const v = e.target.value; if (YES_NO.has(f)) setOther(v === "Other"); set(f, v === "Other" ? "" : v); }}>
+                <option value="">—</option>
+                {YES_NO.has(f) ? <><option>Yes</option><option>No</option><option>Other</option></> : team.map((n) => <option key={n}>{n}</option>)}
+              </select>
+            </label>
+            {YES_NO.has(f) && other && (
+              <input autoFocus value={form[f] || ""} maxLength={200} placeholder="Type the status" aria-label={`${labels[f]}: other`}
+                onChange={(e) => set(f, e.target.value)} className={`${inputCls} mt-2`} />
+            )}
+          </div>
+        ))}
+        </div>
+        {replaced > 0 && <p className="text-xs font-semibold text-amber-700">{replaced} sample{replaced === 1 ? " already has a different value" : "s already have a different value"}, which will be replaced.</p>}
+        <button type="button" className="btn-primary !py-1.5 !px-3 text-xs" disabled={busy || !Object.keys(chosen).length || !listed.length} onClick={save}>
+          {busy ? <Spinner /> : <Icon name="check" size={14} />} Save{listed.length > 1 ? ` (${listed.length} samples)` : ""}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** "Assign checklists" inside one run, its samples only. It starts on the `current` one, else on `sampleIds` (all when not given). */
+export function AssignButton({ runNumber, sampleIds = null, current = null, disabled = false, onSaved }) {
+  const [data, setData] = useState(null); // the tracker's samples, labels and team, fetched when opened
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const open = async () => {
+    setBusy(true); setError(null);
+    try { setData(await api.checklistTracker.dashboard()); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <button type="button" className="btn-ghost !py-1.5 !px-3 text-xs whitespace-nowrap" disabled={disabled || busy} onClick={open}>
+        {busy ? <Spinner /> : <Icon name="users" size={14} />} Assign checklists
+      </button>
+      {error && <span className="text-xs text-rose-700">{error}</span>}
+      {data && <AssignDialog samples={data.samples.filter((s) => s.run_number === runNumber)} labels={data.extra_labels} team={data.team}
+        current={current} initial={(s) => !sampleIds || sampleIds.includes(s.sample_id)} onSaved={onSaved || (() => {})} onClose={() => setData(null)} />}
+    </>
+  );
+}
+
 export function SearchDialog({ title = "Sample details", searched, matches, labels, team, onSaved, onClose }) {
   const [showAll, setShowAll] = useState(false);
   const [details, setDetails] = useState({}); // "run:sample" -> { sections }

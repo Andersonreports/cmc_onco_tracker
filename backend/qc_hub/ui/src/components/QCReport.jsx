@@ -4,6 +4,11 @@ import { Alert, Icon, Spinner } from "./ui";
 
 // Columns ticked by default; everything else is opt-in. Compared ignoring case and punctuation.
 const DEFAULT_COLUMNS = ["sno", "sampleid", "samplename", "description", "genid", "test", "client", "qcstatus"];
+// "29-Dec-2026" (as the server sends it) -> "29-12-2026".
+const numericDate = (t) => t.replace(/-([A-Za-z]{3})-/, (all, m) => {
+  const i = "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m.toLowerCase());
+  return i < 0 ? all : `-${String(i / 3 + 1).padStart(2, "0")}-`;
+});
 const label = (c) => (c === "Description" ? "Anderson ID" : c);
 const norm = (c) => c.toLowerCase().replace(/[^a-z0-9]/g, "");
 const isDefault = (c) => DEFAULT_COLUMNS.includes(norm(c));
@@ -47,13 +52,15 @@ export default function QCReport({ onViewRun }) {
 
   const chosenCols = columns.filter(isOn);
 
-  const visibleRuns = useMemo(() => {
+  const [only, setOnly] = useState("all"); // all | Completed | In progress
+  const found = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return runs ?? [];
     return (runs ?? []).filter((r) =>
       [r.run_number, r.status, r.current_stage, r.transferred].some((v) => String(v).toLowerCase().includes(q))
     );
   }, [runs, query]);
+  const visibleRuns = found.filter((r) => only === "all" || r.status === only);
 
   const allVisibleSelected = visibleRuns.length > 0 && visibleRuns.every((r) => selectedRuns.has(r.run_number));
   const totalSamples = (runs ?? []).filter((r) => selectedRuns.has(r.run_number)).reduce((a, r) => a + r.sample_count, 0);
@@ -96,6 +103,7 @@ export default function QCReport({ onViewRun }) {
         <header className="p-5 pb-4 flex flex-wrap items-center gap-3 border-b border-slate-200">
           <div className="flex-1 min-w-[14rem]">
             <h2 className="text-base font-bold">QC Report</h2>
+            <p className="text-xs text-slate-500">Only runs with an approved QC Excel are listed.</p>
           </div>
           <input
             className="field w-auto min-w-[12rem] py-1.5 text-sm"
@@ -108,6 +116,17 @@ export default function QCReport({ onViewRun }) {
             Download PDF
           </button>
         </header>
+
+        {runs && (
+          <div className="flex flex-wrap items-center gap-2 px-5 py-2.5 border-b border-slate-200" role="group" aria-label="Filter runs">
+            {["all", "Completed", "In progress"].map((id) => (
+              <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${only === id ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-600 hover:border-brand-400"}`}>
+                {id === "all" ? "All" : id} <span className={`tabular-nums ${only === id ? "text-white/80" : "text-slate-400"}`}>{found.filter((r) => id === "all" || r.status === id).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         {error && (
           <div className="p-5 pb-0">
@@ -122,7 +141,7 @@ export default function QCReport({ onViewRun }) {
           </div>
         ) : runs && visibleRuns.length === 0 ? (
           <p className="p-8 text-center text-sm text-slate-500">
-            {runs.length === 0 ? "No runs yet." : "No runs match your search."}
+            {runs.length === 0 ? "No runs yet." : "No runs match."}
           </p>
         ) : (
           runs && (
@@ -181,7 +200,7 @@ export default function QCReport({ onViewRun }) {
                         <td className="px-3 py-2 text-right tabular-nums">
                           {r.sample_count || <span className="text-slate-300">—</span>}
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap">{r.transferred}</td>
+                        <td className="px-3 py-2 whitespace-nowrap">{numericDate(r.transferred)}</td>
                       </tr>
                     );
                   })}

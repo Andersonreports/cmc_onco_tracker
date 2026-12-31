@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { cloneElement, useEffect, useMemo, useRef, useState } from "react";
 import ReSeqTag from "./ReSeqTag"
+import { FreezePinButton, useFrozenColumns } from "./ConsolidatedBuilder";
 import { createPortal } from "react-dom";
 import { api, downloadTatCustom } from "../api";
 import ExportDialog from "./ExportDialog";
@@ -139,7 +140,11 @@ export function familyOptions(rows, r, f, val = (x, k) => x[k] || "") {
   }).map((o) => ({ gen: String(o.gen_id), name: o.sample_name }));
 }
 
+// The order on screen only: the Excel download keeps its own (TAT_COLUMNS).
+const SHEET_HEADS = ["Run_No", "Sample_Name", "Anderson ID", "Gen_ID", "Test", "TAT", "Client", "Raw Data Received", "Remarks", "Couple-ID", "Trio"].map((id) => ({ id }));
+
 function TatRun({ runNumber, onBack }) {
+  const { shownCols, thRefs, isFrozen, toggleFreeze, frozenStyle, frozenEdge } = useFrozenColumns(SHEET_HEADS);
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null); // upload | save | download | remove
@@ -246,18 +251,12 @@ function TatRun({ runNumber, onBack }) {
 
         {view && !view.file && (
           <div {...dropProps}
-            className={`rounded-xl border-2 border-dashed text-center px-6 py-10 transition ${over ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-white hover:border-brand-400 hover:bg-brand-50/30"}`}>
-            {busy === "upload" ? <div className="flex flex-col items-center gap-2 text-sm text-slate-600"><Spinner />Reading the file…</div> : (
+            className={`flex items-center gap-2 rounded-lg border-2 border-dashed px-3 py-2 text-xs text-slate-500 transition ${over ? "border-brand-600 bg-brand-50" : "border-slate-300 bg-white"}`}>
+            {busy === "upload" ? <><Spinner /> Reading the file…</> : (
               <>
-                <span className="mx-auto w-12 h-12 rounded-full bg-brand-50 text-brand-700 grid place-items-center"><Icon name="upload" size={22} /></span>
-                <p className="mt-3 font-semibold text-slate-800">Upload the TAT helper file</p>
-                <p className="text-sm text-slate-500 mt-1 max-w-lg mx-auto">
-                  The Genome analyst project's TAT_HELPER export (TSV, CSV or Excel) with ANDERSON ID and ANDERSON TAT.
-                  It may hold samples of other runs too: only this run's samples are kept.
-                </p>
-                <button type="button" className="btn-primary mt-4" onClick={() => input.current?.click()}>Choose file</button>
-                <p className="text-xs text-slate-400 mt-2">or drag and drop here</p>
-                {rejected && <p className="text-xs text-rose-600 mt-2" role="alert">{rejected}</p>}
+                <span className="text-brand-700"><Icon name="upload" size={14} /></span>
+                <span><b className="text-slate-700">No TAT file yet.</b> Drop the TAT_HELPER export (TSV, CSV or Excel, with ANDERSON ID and ANDERSON TAT) here, or use Upload TAT file above.</span>
+                {rejected && <span className="text-rose-600" role="alert">{rejected}</span>}
               </>
             )}
           </div>
@@ -266,9 +265,19 @@ function TatRun({ runNumber, onBack }) {
         {view?.file && (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800"><Icon name="file" size={13} /> {view.file.name}</span>
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold">
+              <span className="text-emerald-700 tabular-nums">{rows.length - missing.length} matched</span>
+              <span className="text-slate-300">·</span>
+              {missing.length ? (
+                <button type="button" aria-pressed={show === "missing"} onClick={() => setShow(show === "missing" ? "all" : "missing")}
+                  title={show === "missing" ? "Show all samples" : "Show only the samples without a TAT"}
+                  className={`rounded-full border px-2.5 py-0.5 tabular-nums ${show === "missing" ? "bg-amber-500 border-amber-500 text-white" : "border-amber-300 bg-amber-50 text-amber-800 hover:brightness-95"}`}>
+                  {missing.length} missing
+                </button>
+              ) : <span className="text-slate-400">0 missing</span>}
+            </span>
             {stats && (
               <>
-                <span><b className="text-slate-800 tabular-nums">{stats.matched}</b> of this run's samples found</span>
                 <span title="Rows of samples from other runs in the file: left out"><b className="tabular-nums">{stats.other_runs}</b> samples of other runs left out</span>
               </>
             )}
@@ -290,7 +299,6 @@ function TatRun({ runNumber, onBack }) {
               </label>
               {[
                 ["all", `${rows.length} samples`, "bg-slate-700 border-slate-700 text-white", "border-slate-300 text-slate-700"],
-                ...(view.file && missing.length ? [["missing", `${missing.length} without TAT`, "bg-amber-500 border-amber-500 text-white", "border-amber-200 text-amber-800 bg-amber-50/60"]] : []),
                 ...(conflicts.length ? [["conflict", `${conflicts.length} with two TATs`, "bg-violet-600 border-violet-600 text-white", "border-violet-200 text-violet-800 bg-violet-50/60"]] : []),
               ].map(([k, label, on, idle]) => (
                 <button key={k} type="button" aria-pressed={show === k} onClick={() => setShow(show === k ? "all" : k)}
@@ -311,26 +319,43 @@ function TatRun({ runNumber, onBack }) {
               <div className="border border-slate-200 rounded-xl overflow-auto bg-white shadow-sm max-h-[calc(100vh-22rem)] min-h-[14rem]">
                 <table className="text-xs w-full">
                   <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600">
-                    <tr>{["Run_No", "Sample_Name", "Anderson ID", "Gen_ID", "Test", "Client", "Raw Data Received", "TAT", "Remarks", "Couple-ID", "Trio"].map((h) => (
-                      <th key={h} className="px-2.5 py-2 text-left font-semibold whitespace-nowrap border-b border-slate-200">{h}</th>
+                    <tr>{shownCols.map(({ id }) => (
+                      <th key={id} ref={(el) => { thRefs.current[id] = el; }} style={frozenStyle(id)}
+                        className={`group/th px-2.5 py-2 text-left font-semibold whitespace-nowrap border-b border-slate-200 bg-slate-50 ${isFrozen(id) ? `sticky z-20 ${frozenEdge(id)}` : ""}`}>
+                        <span className="inline-flex items-center gap-1.5">{id}<FreezePinButton on={isFrozen(id)} onClick={() => toggleFreeze(id)} /></span>
+                      </th>
                     ))}</tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {visible.map((r) => {
                       const noTat = view.file && (!r.in_file || !r.tat);
-                      return (
-                        <tr key={r.sample_id} className="hover:bg-sky-50/60">
+                      const cells = {
+                        "Run_No": (
                           <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-500">{shownRunNo}</td>
+                        ),
+                        "Sample_Name": (
                           <td className="px-2.5 py-1.5 whitespace-nowrap">{r.sample_name}</td>
+                        ),
+                        "Anderson ID": (
                           <td className="px-2.5 py-1.5 whitespace-nowrap font-mono">{r.anderson_id}</td>
+                        ),
+                        "Gen_ID": (
                           <td className="px-2.5 py-1.5 whitespace-nowrap">{r.gen_id}<ReSeqTag gen={r.gen_id} /></td>
+                        ),
+                        "Test": (
                           <td className="px-2.5 py-1.5 whitespace-nowrap max-w-[16rem] truncate" title={r.test || ""}>{r.test}</td>
+                        ),
+                        "Client": (
                           <td className="px-2.5 py-1.5 whitespace-nowrap max-w-[18rem] truncate" title={r.client || ""}>{r.client}</td>
+                        ),
+                        "Raw Data Received": (
                           <td className="p-0" title={r.received_file ? `Helper file: ${r.received_file}` : "No RAW DATA RECEIVED date in the helper file; type one (DD-MM-YYYY)"}>
                             <input value={val(r, "received")} onChange={(e) => setVal(r, "received", e.target.value)} maxLength={20}
                               placeholder="DD-MM-YYYY" aria-label={`Raw Data Received of ${r.anderson_id}`}
-                              className={`w-full min-w-[8rem] bg-transparent px-2.5 py-1.5 text-xs tabular-nums outline-none ring-1 ring-inset placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 ${edits[r.sample_id]?.received !== undefined ? "ring-amber-300 bg-amber-50" : "ring-slate-200"}`} />
+                              className={`w-full min-w-[10rem] bg-transparent px-2.5 py-1.5 text-xs tabular-nums outline-none ring-1 ring-inset placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 ${edits[r.sample_id]?.received !== undefined ? "ring-amber-300 bg-amber-50" : "ring-slate-200"}`} />
                           </td>
+                        ),
+                        "TAT": (
                           <td className={`px-2.5 py-1.5 whitespace-nowrap font-semibold tabular-nums ${noTat ? "bg-amber-50 text-amber-800" : r.conflict?.length ? "bg-violet-50 text-violet-800" : "text-slate-800"}`}
                             title={!view.file ? "Upload the TAT helper file" : !r.in_file ? "Not in the uploaded file" : !r.tat ? `No TAT in the file${r.tat_raw ? ` ("${r.tat_raw}")` : ""}`
                               : r.conflict?.length ? `The file lists this sample more than once; other TAT: ${r.conflict.join(", ")}. The last one is used.`
@@ -338,11 +363,15 @@ function TatRun({ runNumber, onBack }) {
                             {r.tat || (view.file ? (r.in_file ? "no TAT" : "not in file") : "—")}
                             {r.conflict?.length > 0 && <Icon name="alertTriangle" size={11} className="inline ml-1 -mt-0.5" />}
                           </td>
+                        ),
+                        "Remarks": (
                           <td className="p-0">
                             <input value={val(r, "remarks")} onChange={(e) => setVal(r, "remarks", e.target.value)} maxLength={500}
                               aria-label={`Remarks of ${r.anderson_id}`}
                               className={`w-full min-w-[12rem] bg-transparent px-2.5 py-1.5 text-xs outline-none ring-1 ring-inset placeholder:text-slate-300 focus:bg-white focus:ring-2 focus:ring-brand-500 ${edits[r.sample_id]?.remarks !== undefined ? "ring-amber-300 bg-amber-50" : "ring-slate-200"}`} />
                           </td>
+                        ),
+                        "Couple-ID": (
                           <td className="p-0" title={r.gen_id ? "Gen_ID of this sample's partner (the other parent)" : "This sample has no Gen_ID"}>
                             {r.child_of?.length ? <span className="block px-2.5 py-1.5 text-slate-300">—</span> : (
                               <GenPicker value={val(r, "couple_id")} options={optionsFor(r, "couple_id")} placeholder="Select partner…"
@@ -351,6 +380,8 @@ function TatRun({ runNumber, onBack }) {
                                 onChange={(v) => setVal(r, "couple_id", v)} />
                             )}
                           </td>
+                        ),
+                        "Trio": (
                           <td className="p-0" title="Gen_ID of the child (proband) of this couple">
                             {r.child_of?.length ? (
                               <span className="inline-flex items-center gap-1 whitespace-nowrap px-2.5 py-1.5 font-semibold text-violet-700">
@@ -362,6 +393,15 @@ function TatRun({ runNumber, onBack }) {
                                 onChange={(v) => setVal(r, "trio", v)} />
                             )}
                           </td>
+                        ),
+                      };
+                      return (
+                        <tr key={r.sample_id} className="group hover:bg-sky-50/60">
+                          {shownCols.map(({ id }) => {
+                            const td = cells[id], tinted = /(^| )bg-/.test(td.props.className);
+                            return cloneElement(td, { key: id, style: frozenStyle(id),
+                              className: isFrozen(id) ? `${td.props.className} sticky z-[5] ${tinted ? "" : "bg-white group-hover:bg-sky-50"} ${frozenEdge(id)}` : td.props.className });
+                          })}
                         </tr>
                       );
                     })}

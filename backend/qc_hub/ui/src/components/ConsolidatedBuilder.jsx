@@ -10,6 +10,8 @@ import Md5Verification, { countFailures } from "./preprocessing/Md5Verification"
 import { MoreMenu } from "./preprocessing/SheetViewer";
 import { loadSaved } from "./preprocessing/persist";
 import { STAGE_BY_ID } from "../workflow";
+import ReasonCell from "./ReasonCell";
+import SnvStage from "./SnvStage";
 
 /* ---------------------------------------------------------------------------------
  * Workflow 2 — create the consolidated Excel inside the website, stage by stage.
@@ -210,10 +212,11 @@ const STEPS = [
   { id: "sample_info", n: 3, label: "Sample Info", icon: "clipboard" },
   { id: "fastp", n: 4, label: "Sample QC (Fastp)", short: "Fastp", icon: "activity" },
   { id: "checklist", n: 5, label: "Gender Info", icon: "users" },
-  { id: "hs_metrics", n: 6, label: "BAM QC - HS metrics", short: "BAM QC - HS", icon: "layers" },
-  { id: "vcf_qc", n: 7, label: "VCF QC", icon: "dna", optional: true },
+  { id: "snv", n: 6, label: "SNV Tracker", icon: "dna", optional: true },
+  { id: "hs_metrics", n: 7, label: "BAM QC - HS metrics", short: "BAM QC - HS", icon: "layers" },
+  { id: "vcf_qc", n: 8, label: "VCF QC", icon: "dna", optional: true },
   // The Checklist is now built in Post-processing → Checklist (not a Build QC info step).
-  { id: "review", n: 8, label: "Review & submit", short: "Review", icon: "file" },
+  { id: "review", n: 9, label: "Review & submit", short: "Review", icon: "file" },
 ];
 const PRE_STEPS = STEPS.filter((s) => s.wf);
 const PRE_WFS = [...new Set(PRE_STEPS.map((s) => s.wf))];
@@ -271,6 +274,7 @@ function stepStatus(state, s, preDone) {
     // Ready once the pre-processing checks and every required stage are complete (VCF QC is optional).
     return state.all_complete && PRE_WFS.every((wf) => preDone[wf]) ? "ready" : "todo";
   }
+  if (s.id === "snv") return state.snv ? "done" : "todo"; // optional
   if (s.id === "vcf_qc") { // optional: done only when every sample has data; some = partial, even once submitted
     const have = (state.vcf || []).filter((r) => r.present).length;
     return have && have === (state.vcf || []).length ? "done" : have ? "partial" : "todo";
@@ -464,6 +468,7 @@ export function ConsolidatedBuilder({ runNumber, onClose, onSubmitted, fs = fals
                 {step === "sample_info" && <SampleInfoStage {...stageProps} />}
                 {step === "fastp" && <FastpStage {...stageProps} />}
                 {step === "checklist" && <ChecklistStage {...stageProps} />}
+                {step === "snv" && <SnvStage {...stageProps} />}
                 {step === "hs_metrics" && <HsStage {...stageProps} />}
                 {step === "vcf_qc" && <VcfQcStage {...stageProps} />}
                 {step === "review" && <ReviewStage state={state} setState={setState} runNumber={runNumber} onSubmitted={onSubmitted} />}
@@ -979,7 +984,7 @@ function SampleFilterMenu({ groups, total, toggles = [] }) {
 /** Freeze pins for a table: each pin freezes its own column (several at once). Frozen columns move to
  *  the front, keeping table order, and stick to the left edge; offsets are measured from the header
  *  cells after every render. `columns`: [{ id, ... }]. */
-function useFrozenColumns(columns, initial = []) {
+export function useFrozenColumns(columns, initial = []) {
   const [frozen, setFrozen] = useState(() => new Set(initial));
   const on = columns.some((c) => frozen.has(c.id));
   const shownCols = on ? [...columns.filter((c) => frozen.has(c.id)), ...columns.filter((c) => !frozen.has(c.id))] : columns;
@@ -1001,7 +1006,7 @@ function useFrozenColumns(columns, initial = []) {
   };
 }
 
-function FreezePinButton({ on, onClick }) {
+export function FreezePinButton({ on, onClick }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} title={on ? "Unfreeze this column" : "Freeze this column"}
       className={`grid h-5 w-5 place-items-center rounded normal-case transition ${on ? "bg-brand-100 text-brand-700" : "text-slate-400 opacity-0 group-hover/th:opacity-100 focus:opacity-100 hover:bg-slate-200 hover:text-brand-700"}`}>
@@ -1347,6 +1352,7 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
   const [open, setOpen] = useState(needsWork);
   useEffect(() => { setOpen(needsWork); }, [needsWork]);
   const addInput = useRef(null);
+  const folderInput = useRef(null);
 
   const process = async (before = []) => {
     const r = await api.consolidated.processFastpHtml(runNumber);
@@ -1366,14 +1372,19 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
   const upload = (list) => ctl.run("html-upload", async () => {
     setProgress(0);
     try {
-      const r = await api.consolidated.uploadFastpHtml(runNumber, list, setProgress);
-      setState(r.state);
+      const r = await api.consolidated.uploadFastpHtml(runNumber, list, setProgress, (part) => setState(part.state));
       setProgress(null);
       const notes = [`${r.added} new, ${r.replaced} replaced.`, ...r.notes];
       ctl.setNotes(notes); // kept if processing cannot start (no Gen_IDs yet)
       if (r.added + r.replaced) await process(notes);
     } finally { setProgress(null); }
   });
+  const uploadFromFolder = (e) => {
+    const list = [...e.target.files].filter((f) => /\.html?$/i.test(f.name));
+    e.target.value = "";
+    if (list.length) upload(list);
+    else ctl.setNotes(["That folder has no .html files."]);
+  };
   // For files still waiting: uploaded before the Gen_IDs were filled in, or not matched then.
   const retry = () => ctl.run("html-process", () => process());
 
@@ -1405,6 +1416,10 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
               <button type="button" className="btn-ghost !px-2.5 !py-1 !text-xs" disabled={busy} onClick={() => addInput.current?.click()}>
                 {ctl.busy === "html-upload" ? <Spinner /> : <Icon name="upload" size={13} />} Add files
               </button>
+              <input ref={folderInput} type="file" className="hidden" webkitdirectory="" directory="" multiple onChange={uploadFromFolder} />
+              <button type="button" className="btn-ghost !px-2.5 !py-1 !text-xs" disabled={busy} onClick={() => folderInput.current?.click()}>
+                <Icon name="upload" size={13} /> Add folder
+              </button>
             </>
           )}
           {files.length > 0 && (
@@ -1427,6 +1442,12 @@ function FastpHtmlPanel({ state, setState, runNumber, ctl, canEdit }) {
                 title={files.length ? "Add more HTML files" : "Upload fastp HTML files"}
                 hint={files.length ? "Upload the balance samples whenever they are ready — earlier files are kept." : "40 or more at once is fine. You can add the remaining samples later in another batch."}
                 onFiles={upload} />
+              <input ref={folderInput} type="file" className="hidden" webkitdirectory="" directory="" multiple onChange={uploadFromFolder} />
+              <div className="mt-2 text-center">
+                <button type="button" className="btn-ghost !px-3 !py-1.5 !text-xs" disabled={busy} onClick={() => folderInput.current?.click()}>
+                  <Icon name="upload" size={13} /> Upload a whole folder
+                </button>
+              </div>
               {progress !== null && (
                 <div className="mt-3" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
                   <div className="flex justify-between text-xs text-slate-600 mb-1"><span>Uploading…</span><span>{Math.round(progress * 100)}%</span></div>
@@ -2115,9 +2136,11 @@ Save and move to the next stage anyway? You can come back to add the remaining H
         </span>
       );
     } },
-    { id: "reason", head: "Reason", side: "right",
-      cls: (row) => `text-xs min-w-[14rem] max-w-[22rem] whitespace-normal ${row.reason ? "font-semibold text-red-700" : "text-slate-300"}`,
-      title: (row) => row.reason || "", cell: (row) => row.reason || "—" },
+    { id: "reason", head: "Reason for fail", side: "right",
+      cls: () => "min-w-[14rem]", cell: (row) => (
+        <ReasonCell auto={row.reason || ""} typed={state.reason_edits?.fastp?.[row.sample_id]} canEdit={canEdit} label={`Reason for fail of ${row.sample_id}`}
+          onSave={(text) => ctl.run("reason", async () => setState(await api.consolidated.saveReason(runNumber, "fastp", row.sample_id, text)))} />
+      ) },
     { id: "review", head: "Review", side: "right", cls: () => "min-w-[12rem]", cell: (row) => {
       // The note shows as text with a ✎; it can be added or changed any time (no need for Edit mode),
       // and is saved when you leave the box (Enter saves too, Esc cancels).
@@ -2561,7 +2584,7 @@ function ChecklistStage({ state, setState, runNumber, continueRef }) {
                     <FreezePinButton on={isFrozen(i)} onClick={() => toggleFreeze(i)} />
                   </span>
                 </th>,
-                i === STATUS && <th key="reason" className={`${TH} bg-slate-50`}>Reason</th>,
+                i === STATUS && <th key="reason" className={`${TH} bg-slate-50`}>Reason for fail</th>,
               ])}
             </tr>
           </thead>
@@ -2598,8 +2621,10 @@ function ChecklistStage({ state, setState, runNumber, continueRef }) {
                   );
                   if (i !== STATUS) return [cell];
                   return [cell, (
-                    <td key="reason" className={`${TD} text-xs whitespace-nowrap ${bad ? "font-semibold text-red-700" : "text-slate-300"}`}>
-                      {bad ? `TRF ${r.values[colAt("Gender_TRF")]}, IGV ${r.values[colAt("Gender_IGV")]}` : "—"}
+                    <td key="reason" className={`${TD} min-w-[14rem]`}>
+                      <ReasonCell auto={bad ? `TRF ${r.values[colAt("Gender_TRF")]}, IGV ${r.values[colAt("Gender_IGV")]}` : ""}
+                        typed={state.reason_edits?.gender?.[r.sample_id]} canEdit={canEdit} label={`Reason for fail of ${r.sample_id}`}
+                        onSave={(text) => ctl.run("reason", async () => setState(await api.consolidated.saveReason(runNumber, "gender", r.sample_id, text)))} />
                     </td>
                   )];
                 })}
@@ -2658,10 +2683,10 @@ function HsStage({ state, setState, runNumber, continueRef }) {
   );
 
   return (
-    <StageShell ctl={ctl} title="6. BAM QC - HS metrics" fullScreen={mode === null && have > 0}>
+    <StageShell ctl={ctl} title="7. BAM QC - HS metrics" fullScreen={mode === null && have > 0}>
       {qcr.dialog}
       {have > 0 && mode === null && !qcr.ruleBased && qcr.bar}
-      {mode === "manual" && <HsManual state={state} busy={ctl.busy === "save"} onSave={saveRows} onClose={() => setMode(null)} />}
+      {mode === "manual" && <HsManual onReason={(sid, text) => ctl.run("reason", async () => setState(await api.consolidated.saveReason(runNumber, "hs", sid, text)))} state={state} busy={ctl.busy === "save"} onSave={saveRows} onClose={() => setMode(null)} />}
       {mode === null && (have === 0 ? (
         <>
           <div className="max-w-xl mx-auto">
@@ -2717,7 +2742,7 @@ function HsStage({ state, setState, runNumber, continueRef }) {
               ] : []),
             ]} />
           </Summary>
-          <HsManual embedded readOnly={locked || !editing} canNote={!locked} filter={matches} onClearSearch={q ? () => setQuery("") : null} state={state} qcr={qcr} canPick={!locked && editing} busy={ctl.busy === "save"} onSave={saveRows} />
+          <HsManual onReason={(sid, text) => ctl.run("reason", async () => setState(await api.consolidated.saveReason(runNumber, "hs", sid, text)))} embedded readOnly={locked || !editing} canNote={!locked} filter={matches} onClearSearch={q ? () => setQuery("") : null} state={state} qcr={qcr} canPick={!locked && editing} busy={ctl.busy === "save"} onSave={saveRows} />
         </>
       ))}
     </StageShell>
@@ -2730,6 +2755,14 @@ const HS_SHOWN = [
   "PCT_EXC_DUPE", "PCT_OFF_BAIT", "PCT_SELECTED_BASES", "FOLD_ENRICHMENT",
 ];
 const HS_CALC = "PCT_TARGET_BASES_0X"; // = 100 - 1X*100, calculated
+const HS_5X = "PCT_TARGET_BASES_5X"; // not a usual Picard column: shown only when a file has it
+/** A sample's value of a metric; 0X is worked out from 1X when the file does not give it. */
+function hsValue(vals, l) {
+  const v = vals?.[l];
+  if (l !== HS_CALC || (v ?? "") !== "") return v;
+  const n = parseFloat(vals?.PCT_TARGET_BASES_1X);
+  return Number.isFinite(n) ? +(100 - n * 100).toFixed(6) : v;
+}
 
 /** A rule's cutoff in short form, e.g. "≥ 0.95" or "10 – 20" (values as typed in Configure criteria). */
 const RULE_SIGN = { gt: ">", gte: "≥", lt: "<", lte: "≤", eq: "=", neq: "≠" };
@@ -2746,15 +2779,17 @@ function ruleCutoff(r, means = null) {
 }
 
 /** Spreadsheet-style grid: one row per sample, one column per metric. */
-function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPick = false, filter = null, onClearSearch = null, canNote = !readOnly }) {
+function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPick = false, filter = null, onClearSearch = null, canNote = !readOnly, onReason }) {
   const [edits, setEdits] = useState({}); // { sample_id: { label: value } }
   const [notes, setNotes] = useState({}); // { sample_id: { status, review } } — typed by hand
   const genIds = useMemo(() => Object.fromEntries(state.sample_info.map((r) => [r.sample_id, r.gen_id])), [state.sample_info]);
-  const cols = HS_SHOWN;
+  const inFiles = (l) => Object.values(state.hs_values).some((v) => (hsValue(v, l) ?? "") !== "");
+  const depth = [HS_CALC, HS_5X].filter(inFiles); // they go just before 20X
+  const cols = [HS_SHOWN[0], ...depth, ...HS_SHOWN.slice(1)];
   // Each column judged by the mean shows that mean under its name.
   const meanOf = (l) => (qcr?.configured && !qcr.ruleBased ? qcr.mean(l) : null);
   const rulesOf = (l) => (qcr?.ruleBased ? (qcr.rules?.config?.rules || []).filter((r) => r.enabled && r.metric === l) : []);
-  const val = (sid, l) => (edits[sid]?.[l] !== undefined ? edits[sid][l] : state.hs_values[sid]?.[l] ?? "");
+  const val = (sid, l) => (edits[sid]?.[l] !== undefined ? edits[sid][l] : hsValue(state.hs_values[sid], l) ?? "");
   const note = (sid, f) => (notes[sid]?.[f] !== undefined ? notes[sid][f] : state.hs_notes?.[sid]?.[f] ?? "");
   const dirty = Object.keys(edits).length > 0 || Object.keys(notes).length > 0;
   const set = (sid, l, v) => setEdits((x) => ({ ...x, [sid]: { ...x[sid], [l]: v } }));
@@ -2838,10 +2873,13 @@ function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPi
     ) }) },
     { id: "gen", head: "Gen ID", sort: true, cell: (h) => ({ cls: "px-2 py-1 font-mono text-slate-500 whitespace-nowrap", body: <>{genIds[h.sample_id] || "—"}<ReSeqTag gen={genIds[h.sample_id]} /></> }) },
     { id: "status", head: "Status", sort: !!qcr?.configured, cell: (h) => noteCell(h, "status") },
-    { id: "reason", head: "Reason", cell: (h) => {
+    { id: "reason", head: "Reason for fail", cell: (h) => {
       // Only a failed sample has a reason; without criteria the Status is the one typed by hand.
       const why = qcr?.configured ? h.qc?.reason : /fail/i.test(note(h.sample_id, "status")) ? "Marked Fail by hand" : "";
-      return { cls: "px-2 py-1 min-w-[14rem]", body: why ? <span className="block max-w-[22rem] text-xs text-rose-700 whitespace-normal break-words">{why}</span> : <span className="text-xs text-slate-300">—</span> };
+      return { cls: "px-2 py-1 min-w-[14rem]", body: (
+        <ReasonCell auto={why || ""} typed={state.reason_edits?.hs?.[h.sample_id]} canEdit={canNote} label={`Reason for fail of ${h.sample_id}`}
+          onSave={(text) => onReason(h.sample_id, text)} />
+      ) };
     } },
     ...cols.map((l) => ({ id: l, head: l, sort: true, rules: rulesOf(l), mean: meanOf(l), cell: (h) => metricCell(h, l) })),
     { id: "review", head: "Review", cell: reviewCell },
@@ -2858,7 +2896,7 @@ function HsManual({ state, qcr, busy, onSave, onClose, embedded, readOnly, canPi
     if (k === "sample") return h.sample_id;
     if (k === "gen") return genIds[h.sample_id] || null;
     if (k === "status") return h.qc ? STATUS_RANK[h.qc.key] ?? 1 : null;
-    const n = parseFloat(state.hs_values[h.sample_id]?.[k]);
+    const n = parseFloat(hsValue(state.hs_values[h.sample_id], k));
     return Number.isFinite(n) ? n : null;
   };
   const base = filter ? state.hs.filter(filter) : state.hs;
@@ -2961,7 +2999,7 @@ const HS_GROUPS = [
   ["Bases & enrichment", ["PF_BASES_ALIGNED", "PF_UQ_BASES_ALIGNED", "ON_BAIT_BASES", "NEAR_BAIT_BASES", "OFF_BAIT_BASES", "ON_TARGET_BASES",
     "PCT_SELECTED_BASES", "PCT_OFF_BAIT", "ON_BAIT_VS_SELECTED", "MEAN_BAIT_COVERAGE", "MEAN_TARGET_COVERAGE",
     "PCT_USABLE_BASES_ON_BAIT", "PCT_USABLE_BASES_ON_TARGET", "FOLD_ENRICHMENT", "ZERO_CVG_TARGETS_PCT", "FOLD_80_BASE_PENALTY"]],
-  ["Coverage depth", ["PCT_TARGET_BASES_0X", "PCT_TARGET_BASES_1X", "PCT_TARGET_BASES_2X", "PCT_TARGET_BASES_10X", "PCT_TARGET_BASES_20X",
+  ["Coverage depth", ["PCT_TARGET_BASES_0X", "PCT_TARGET_BASES_1X", "PCT_TARGET_BASES_2X", "PCT_TARGET_BASES_5X", "PCT_TARGET_BASES_10X", "PCT_TARGET_BASES_20X",
     "PCT_TARGET_BASES_30X", "PCT_TARGET_BASES_40X", "PCT_TARGET_BASES_50X", "PCT_TARGET_BASES_100X"]],
   ["Exclusions", ["PCT_EXC_DUPE", "PCT_EXC_MAPQ", "PCT_EXC_BASEQ", "PCT_EXC_OVERLAP", "PCT_EXC_OFF_TARGET"]],
   ["Penalties & dropout", ["HS_PENALTY_10X", "HS_PENALTY_20X", "HS_PENALTY_30X", "HS_PENALTY_40X", "HS_PENALTY_50X", "HS_PENALTY_100X",
@@ -2983,13 +3021,10 @@ function HsSampleDetail({ sid, genId, state, qcr, order, onNavigate, onClose }) 
   const labels = useMemo(() => {
     const l = [...(state.hs_metric_labels || [])];
     if (!l.includes(HS_CALC)) l.splice(Math.max(0, l.indexOf("PCT_TARGET_BASES_1X")), 0, HS_CALC);
+    if (!l.includes(HS_5X) && (vals[HS_5X] ?? "") !== "") l.splice(Math.max(0, l.indexOf("PCT_TARGET_BASES_10X")), 0, HS_5X);
     return l;
-  }, [state.hs_metric_labels]);
-  const value = (l) => {
-    if (l !== HS_CALC) return vals[l];
-    const n = parseFloat(vals.PCT_TARGET_BASES_1X);
-    return Number.isFinite(n) ? +(100 - n * 100).toFixed(6) : null;
-  };
+  }, [state.hs_metric_labels, vals]);
+  const value = (l) => hsValue(vals, l);
   const manual = state.hs_notes?.[sid]?.status;
   const verdict = (l) => {
     if (!qcr?.ruleBased) {
@@ -3212,9 +3247,10 @@ function VcfQcStage({ state, setState, runNumber, continueRef }) {
     { id: "status", head: "Variant Table Status", sort: true, cls: () => "whitespace-nowrap",
       cell: (r) => (qcr.configured ? <QcChip qc={r.qc} rules={qcr.rules} sid={r.sample_id} onPick={editing && !locked ? qcr.pick : null} />
         : <span className="text-xs text-slate-400">{r.present ? "Not checked" : "—"}</span>) },
-    { id: "reason", head: "Reason", cell: (r) => (r.qc?.reason
-      ? <span className="block min-w-[16rem] max-w-[26rem] text-xs text-rose-700 whitespace-normal break-words">{r.qc.reason}</span>
-      : <span className="text-xs text-slate-300">—</span>) },
+    { id: "reason", head: "Reason for fail", cls: () => "min-w-[16rem]", cell: (r) => (
+      <ReasonCell auto={r.qc?.reason || ""} typed={state.reason_edits?.vcf?.[r.sample_id]} canEdit={!locked} label={`Reason for fail of ${r.sample_id}`}
+        onSave={(text) => ctl.run("reason", async () => setState(await api.consolidated.saveReason(runNumber, "vcf", r.sample_id, text)))} />
+    ) },
     ...(state.vcf_columns || []).map((c) => ({
       id: c.key, head: c.label, sort: true, right: true, rules: rulesOf(c.key), mean: qcr.configured && !qcr.ruleBased ? qcr.mean(c.key) : null,
       cls: (r, bad) => `text-right tabular-nums ${bad[c.key] === "fail" ? "bg-rose-50 font-semibold text-rose-700" : bad[c.key] ? QC_HL_MISSING : ""}`,
@@ -3282,7 +3318,7 @@ function VcfQcStage({ state, setState, runNumber, continueRef }) {
       <div className="border-b border-slate-200 pb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
           {/* The file rules are in the ⓘ (hover or focus) and in the upload box; "optional" is in the stepper. */}
-          <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900 leading-tight">7. VCF QC
+          <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900 leading-tight">8. VCF QC
             <span tabIndex={0} role="img" aria-label="File details"
               title={"Upload one <Gen_ID>_variant_summary_averages.txt per sample, one combined .tsv / .csv, or the run's total-records summary .xlsx (one row per sample, matched by Gen_ID; adds on/off-target, depth and coverage columns).\nEach .txt file is matched to its sample by the Gen_ID in its file name.\nA combined .tsv / .csv needs one row per sample with the columns: sample, total_records, alt_variants, vcf_bytes, bam_bytes.\nSamples without data stay blank."}
               className="grid h-4 w-4 cursor-help place-items-center rounded-full border border-slate-300 text-[0.65rem] font-bold text-slate-400 hover:border-brand-400 hover:text-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-200">i</span>
@@ -4223,13 +4259,13 @@ async function copyText(text) {
   return ok;
 }
 
-/** Review & submit → Summary tab: the run's stage-wise QC summary as sentences (editable, copyable), then the
- *  failed samples with their reasons. Edited wording is saved per run and used by the PDF and the report mail. */
+/** The run's QC summary, line for line what the PDF's summary page prints. The overall line edited by hand is
+ *  added to it, saved per run and used by the PDF and the report mail. */
 function QcSummaryView({ runNumber, version }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState({});
+  const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(null);
   useEffect(() => {
@@ -4240,102 +4276,57 @@ function QcSummaryView({ runNumber, version }) {
   }, [runNumber, version]);
   if (err) return <Alert kind="error">{err}</Alert>;
   if (!data) return <div className="py-6"><Spinner /></div>;
-  const { stages, overall } = data;
-  // One editable line per stage, then the overall line; `auto` is the generated wording an edit can be reset to.
-  const lines = [...stages.map((st) => ({ id: st.id, text: st.sentence, auto: st.auto_sentence || st.sentence, edited: !!st.edited, st })),
-    { id: "overall", text: overall.sentence, auto: overall.auto_sentence || overall.sentence, edited: !!overall.edited }];
-  const verdict = { PASS: ["Pass", "border-emerald-200 bg-emerald-50"], FAIL: ["Fail", "border-rose-200 bg-rose-50"] }[overall.verdict]
-    || ["Incomplete", "border-amber-200 bg-amber-50"];
-  const dot = (st) => !st.applicable ? "bg-slate-300" : st.failed ? "bg-rose-500" : st.pending ? "bg-amber-500" : "bg-emerald-500";
-  const withDetail = stages.filter((st) => st.failures.length || st.incomplete.length);
+  const { overall, report } = data;
+  const auto = overall.auto_sentence || overall.sentence;
 
   async function copy() {
-    const text = ["QC Summary", ...lines.slice(0, -1).map((l) => `- ${l.text}`), "", lines[lines.length - 1].text].join("\n");
+    const indent = { bullet: "- ", sub: "    - " };
+    const text = report.map(([kind, runs]) => (indent[kind] || "") + runs.map((r) => r[0]).join("")).join("\n");
     setCopied((await copyText(text)) ? "ok" : "fail");
     setTimeout(() => setCopied(null), 2200);
   }
-  function startEdit() { setDraft(Object.fromEntries(lines.map((l) => [l.id, l.text]))); setEditing(true); }
+  function startEdit() { setDraft(overall.sentence); setEditing(true); }
   async function save() {
     setSaving(true); setErr(null);
-    try { setData(await api.consolidated.saveSummary(runNumber, draft)); setEditing(false); }
+    try { setData(await api.consolidated.saveSummary(runNumber, { overall: draft })); setEditing(false); }
     catch (e) { setErr(e.message); }
     finally { setSaving(false); }
   }
-  const area = (l) => (
-    <div className="flex-1">
-      <textarea value={draft[l.id] ?? ""} onChange={(e) => setDraft({ ...draft, [l.id]: e.target.value })}
-        rows={Math.max(2, Math.ceil((draft[l.id] || "").length / 110))}
-        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-500 focus:outline-none" />
-      {draft[l.id] !== l.auto && (
-        <button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={() => setDraft({ ...draft, [l.id]: l.auto })}>
-          Reset to generated text
-        </button>
-      )}
-    </div>
-  );
+  const look = { title: "text-xl font-bold", heading: "text-base font-bold pt-3", stage: "pl-1 pt-1.5 font-bold", bullet: "pl-4", sub: "pl-10 text-[13px]" };
   return (
     <div className="space-y-3 max-h-[60vh] overflow-auto pr-1">
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <div className="flex items-center gap-2 mb-2">
-          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Run QC summary</div>
-          <div className="ml-auto flex items-center gap-2">
-            {copied === "ok" && <span className="text-xs font-semibold text-emerald-700">Copied</span>}
-            {copied === "fail" && <span className="text-xs font-semibold text-rose-700">Could not copy — select the text and press Ctrl+C</span>}
-            {!editing && <button className="btn-ghost" onClick={copy}><Icon name="clipboard" size={14} /> Copy</button>}
-            {!editing && <button className="btn-ghost" onClick={startEdit}><Icon name="notepadPen" size={14} /> Edit</button>}
-            {editing && <button className="btn-ghost" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>}
-            {editing && <button className="btn-primary" onClick={save} disabled={saving}>{saving ? <Spinner /> : null} Save</button>}
-          </div>
+      <div className="rounded-xl border border-slate-200 bg-white p-4">
+        <div className="flex items-center justify-end gap-2">
+          {copied === "ok" && <span className="text-xs font-semibold text-emerald-700">Copied</span>}
+          {copied === "fail" && <span className="text-xs font-semibold text-rose-700">Could not copy — select the text and press Ctrl+C</span>}
+          {!editing && <button className="btn-ghost" onClick={copy}><Icon name="clipboard" size={14} /> Copy</button>}
+          {!editing && <button className="btn-ghost" onClick={startEdit}><Icon name="notepadPen" size={14} /> Edit</button>}
+          {editing && <button className="btn-ghost" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>}
+          {editing && <button className="btn-primary" onClick={save} disabled={saving}>{saving ? <Spinner /> : null} Save</button>}
         </div>
-        {editing ? (
-          <div className="space-y-2.5">
-            {lines.map((l) => (
-              <div key={l.id} className="flex gap-2.5">
-                <span className="w-24 shrink-0 pt-2 text-xs font-semibold text-slate-500">{l.st ? l.st.heading : "Overall QC"}</span>
-                {area(l)}
-              </div>
-            ))}
-            <p className="text-xs text-slate-500">Only the wording changes — no QC value or status. It is used in the consolidated PDF and the report mail. If the QC result changes later, the generated text comes back.</p>
+        {editing && (
+          <div className="mt-2">
+            <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={3} aria-label="Overall line"
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-500 focus:outline-none" />
+            {draft !== auto && (
+              <button type="button" className="text-xs font-semibold text-brand-700 hover:underline" onClick={() => setDraft(auto)}>
+                Reset to generated text
+              </button>
+            )}
+            <p className="text-xs text-slate-500">Changed wording is added as a line of the summary, here, in the PDF and in the report mail. No QC value or status changes.</p>
           </div>
-        ) : (
-          <>
-            <ul className="space-y-2 text-sm text-slate-800 select-text">
-              {lines.slice(0, -1).map((l) => (
-                <li key={l.id} className="flex gap-2.5"><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot(l.st)}`} />
-                  <span>{l.text}{l.edited && <span className="ml-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">edited</span>}</span></li>
-              ))}
-            </ul>
-            <div className={`mt-3 rounded-lg border px-3 py-2 text-sm font-semibold select-text ${verdict[1]}`}>
-              {lines[lines.length - 1].text}
-              {lines[lines.length - 1].edited && <span className="ml-1.5 rounded bg-white/70 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">edited</span>}
-            </div>
-          </>
         )}
+        <div className="space-y-1.5 text-sm text-slate-900 select-text">
+          {report.map(([kind, runs], i) => (
+            <div key={i} className={`relative ${look[kind]}`}>
+              {(kind === "bullet" || kind === "sub") && <span className={`absolute top-2 h-1.5 w-1.5 rounded-full bg-slate-900 ${kind === "sub" ? "left-6" : "left-0"}`} />}
+              {runs.map(([text, color, style = ""], j) => (
+                <span key={j} style={{ color: `rgb(${color.join(",")})` }} className={`${style.includes("B") ? "font-bold" : ""} ${style.includes("U") ? "underline" : ""}`}>{text}</span>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
-      {withDetail.length > 0 && (
-        <details className="rounded-xl border border-slate-200 bg-white">
-          <summary className="cursor-pointer px-4 py-2 text-sm font-semibold text-slate-700">Failed samples and reasons</summary>
-          <div className="px-4 pb-3 space-y-3">
-            {withDetail.map((st) => (
-              <div key={st.id}>
-                <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-1">{st.heading}</h4>
-                <table className="w-full text-xs">
-                  <tbody>
-                    {[...st.failures.map((f) => ({ ...f, k: "fail" })), ...st.incomplete.map((f) => ({ ...f, k: "pending" }))].map((f, i) => (
-                      <tr key={i} className="border-b border-slate-100 last:border-0 align-top">
-                        <td className="py-1.5 pr-3 font-semibold w-64 max-w-[16rem] overflow-hidden text-ellipsis whitespace-nowrap">{f.sample}</td>
-                        <td className={`py-1.5 ${f.k === "fail" ? "text-rose-700" : "text-amber-700"}`}>
-                          {String(f.reason).split("; ").map((r, j) => <div key={j}>{r}</div>)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
     </div>
   );
 }

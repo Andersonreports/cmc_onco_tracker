@@ -228,7 +228,7 @@ def candidate_keys(stage: str) -> list[str]:
     if stage == "hs_metrics":
         return [k for k in HS_STATUS_METRICS if k in C.hs_metric_labels()]
     if stage == "vcf_qc":
-        return list(C.VCF_KEYS)
+        return [k for k in C.VCF_KEYS if k not in C.VCF_IF_GIVEN_KEYS]  # shown, never judged
     return []
 
 

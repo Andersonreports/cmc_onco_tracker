@@ -34,7 +34,7 @@ def _table(wb, predicate, header_key):
     ws = _find_sheet(wb, predicate)
     if ws is None:
         return None, []
-    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    rows = C.vcf_grid([list(r) for r in ws.iter_rows(values_only=True)])
     hdr = next((i for i, r in enumerate(rows) if any(_name_key(c) == header_key for c in r if c is not None)), None)
     if hdr is None:
         return None, []

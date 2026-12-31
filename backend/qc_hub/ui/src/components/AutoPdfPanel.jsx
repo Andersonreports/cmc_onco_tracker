@@ -52,6 +52,8 @@ export default function AutoPdfPanel({ run, onDone }) {
     }
   }, [run, folders, ready]);
 
+  const [percent, setPercent] = useState(0);
+
   async function uploadFolder(side, files) {
     const zips = files.filter((f) => FASTQC_ZIP.test(f.name));
     if (!zips.length) {
@@ -59,9 +61,10 @@ export default function AutoPdfPanel({ run, onDone }) {
       return;
     }
     setUploading(side);
+    setPercent(0);
     setError(null);
     try {
-      await api.autoPdfUploadFolder(run.run_number, side, zips);
+      await api.autoPdfUploadFolder(run.run_number, side, zips, (p) => setPercent(Math.round(p * 100)));
       chooseFolder(side, UPLOADED);
     } catch (e) {
       setError(e.message);
@@ -143,6 +146,7 @@ export default function AutoPdfPanel({ run, onDone }) {
             uploaded={folders[side] === UPLOADED}
             samples={info?.[`${side}_samples`] || 0}
             uploading={uploading === side}
+            percent={percent}
             disabled={loading || busy !== null || uploading !== null}
             onUpload={(files) => uploadFolder(side, files)}
           />
@@ -267,7 +271,7 @@ const UPLOADED = "@upload";
 const FASTQC_ZIP = /_R[12]_fastqc\.zip$/i;
 
 /** One side's source: a folder uploaded from this computer. */
-function FolderSlot({ label, uploaded, samples, uploading, disabled, onUpload }) {
+function FolderSlot({ label, uploaded, samples, uploading, percent, disabled, onUpload }) {
   const inputRef = useRef(null);
   return (
     <div className={`rounded-xl border px-3 py-2.5 transition ${uploaded ? "border-brand-200 bg-white" : "border-dashed border-slate-300 bg-white/70"}`}>
@@ -278,7 +282,7 @@ function FolderSlot({ label, uploaded, samples, uploading, disabled, onUpload })
         <span className="min-w-0 flex-1">
           <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 truncate">{label}</span>
           <span className={`block text-sm font-medium truncate ${uploaded ? "text-slate-800" : "text-slate-400"}`}>
-            {uploading ? "Uploading…" : uploaded ? "Uploaded from your computer" : "Not uploaded yet"}
+            {uploading ? `Uploading… ${percent}%` : uploaded ? "Uploaded from your computer" : "Not uploaded yet"}
           </span>
         </span>
         {uploaded && samples > 0 && !uploading && (

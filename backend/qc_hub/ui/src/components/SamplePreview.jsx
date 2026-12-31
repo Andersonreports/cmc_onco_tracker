@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, cloneElement } from "react";
 import ReSeqTag from "./ReSeqTag"
 import { createPortal } from "react-dom";
 import { api, downloadSampleReport, keepExport } from "../api";
 import ExportDialog from "./ExportDialog";
 import { GenPicker, familyOptions } from "./PostTat";
+import { FreezePinButton, useFrozenColumns } from "./ConsolidatedBuilder";
 import { Alert, ClientChip, SampleTypeChips, sampleTypeCell, GenderChip, Icon, Spinner } from "./ui";
 
 const QC_OPTIONS = ["Pass", "Fail"];
@@ -343,6 +344,15 @@ function StatusSelect({ value, options, editable, busy, onChange, label }) {
       <Icon name="chevronDown" size={12} className="pointer-events-none absolute right-2 opacity-70" />
     </span>
   );
+}
+
+// Every table column, in its normal order.
+const FREEZABLE = [...INFO_COLUMNS.flatMap((c) => (c.key === "sampleid" ? ["sampleid", "qc_pass", "resequencing"] : [c.key])),
+  ...FAMILY_COLUMNS.map((c) => c.key), "qc_reason"].map((id) => ({ id }));
+
+/** Header or body cells of one row, frozen columns moved to the left edge. */
+function arrangeCells(cells, freeze, extra) {
+  return freeze.shownCols.map(({ id }) => cells.find((e) => e.key === id)).filter(Boolean).map((e) => cloneElement(e, extra(e.key, e)));
 }
 
 const TH =
@@ -712,7 +722,9 @@ const BTN =
  * QC Pass / Re-Sequencing change in either place shows in the other immediately and is
  * saved through the existing /sheet/qc endpoint (Primary Team Lead only, as before).
  */
-export default function SamplePreview({ runNumber, role, onDownload, toolbar }) {
+/** `freezable` (Sample upload page): a freeze pin on every table column. */
+export default function SamplePreview({ runNumber, role, onDownload, toolbar, freezable }) {
+  const freeze = useFrozenColumns(FREEZABLE, ["sampleid"]); // used when `freezable`
   const [sheet, setSheet] = useState(null);
   const [metrics, setMetrics] = useState(null);
   const [error, setError] = useState(null);
@@ -998,6 +1010,18 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
   const tableColumns = INFO_COLUMNS.filter((c) => showCol(c.key));
   const showReason = showCol("qc_reason");
   const famCols = FAMILY_COLUMNS.filter((c) => showCol(c.key));
+  const headCells = (cells) => (!freezable ? cells : arrangeCells(cells, freeze, (id, e) => ({
+    ref: (el) => { freeze.thRefs.current[id] = el; },
+    style: freeze.frozenStyle(id),
+    className: `${e.props.className} group/th ${freeze.isFrozen(id) ? `!z-30 ${freeze.frozenEdge(id)}` : ""}`,
+    children: <span className="inline-flex items-center gap-1.5">{e.props.children}<FreezePinButton on={freeze.isFrozen(id)} onClick={() => freeze.toggleFreeze(id)} /></span>,
+  })));
+  const bodyCells = (row, i, cells) => (!freezable ? cells : arrangeCells(cells, freeze, (id, e) => {
+    if (!freeze.isFrozen(id)) return {};
+    // a frozen cell needs its own opaque background, or the columns scrolling under it show through
+    const own = /(^| )bg-/.test(e.props.className) ? "" : row.qc_pass === "Fail" ? "bg-amber-50" : i % 2 ? "bg-slate-50" : "bg-white";
+    return { style: freeze.frozenStyle(id), className: `${e.props.className} sticky z-10 group-hover:bg-brand-50 ${own} ${freeze.frozenEdge(id)}` };
+  }));
   const tatRows = tat?.rows || [];
   const tatOf = (row) => tatRows.find((t) => t.sample_id === valueOf(row, "sampleid"));
 
@@ -1264,9 +1288,9 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
                 <thead>
                   <tr>
                     {/* The two QC decisions follow Sample_ID, ahead of the reference metadata. */}
-                    {tableColumns.flatMap((c) => {
+                    {headCells([...tableColumns.flatMap((c) => {
                       const th = (
-                        <th key={c.key} className={`${TH} ${c.mono ? "!left-0 !z-30 border-r" : ""}`} aria-sort={ariaSort(c.key)}>
+                        <th key={c.key} className={`${TH} ${c.mono && !freezable ? "!left-0 !z-30 border-r" : ""}`} aria-sort={ariaSort(c.key)}>
                           {sortButton(c.label, c.key)}
                         </th>
                       );
@@ -1277,9 +1301,9 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
                             <th key="qc_pass" className={`${TH} !bg-brand-50 !text-brand-800`} aria-sort={ariaSort("qc_pass")}>{sortButton("QC Pass", "qc_pass")}</th>,
                             <th key="resequencing" className={TH} aria-sort={ariaSort("resequencing")}>{sortButton("Re-Sequencing", "resequencing")}</th>,
                           ];
-                    })}
-                    {famCols.map((c) => <th key={c.key} className={TH} aria-sort={ariaSort(c.key)}>{sortButton(c.label, c.key)}</th>)}
-                    {showReason && <th className={TH} aria-sort={ariaSort("qc_reason")}>{sortButton("QC Reason", "qc_reason")}</th>}
+                    }),
+                    ...famCols.map((c) => <th key={c.key} className={TH} aria-sort={ariaSort(c.key)}>{sortButton(c.label, c.key)}</th>),
+                    ...(showReason ? [<th key="qc_reason" className={TH} aria-sort={ariaSort("qc_reason")}>{sortButton("QC Reason", "qc_reason")}</th>] : [])])}
                   </tr>
                 </thead>
                 <tbody>
@@ -1294,7 +1318,7 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
                       }`}
                       title={row.qc_pass === "Fail" && row.qc_reason ? `QC fail: ${row.qc_reason.split(" | ").join("; ")}` : undefined}
                     >
-                      {tableColumns.flatMap((c) => {
+                      {bodyCells(row, i, [...tableColumns.flatMap((c) => {
                         const col = colFor(c.key);
                         const raw = col ? row.cells[col] : null;
                         const val = c.date ? formatDate(raw) : isBlank(raw) ? null : String(raw);
@@ -1318,7 +1342,7 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
                             className={`${TD} max-w-[15rem] truncate text-slate-600 ${
                               // The frozen ID cell needs its own opaque background: inheriting the
                               // row's translucent Fail tint lets columns show through on sideways scroll.
-                              c.mono
+                              c.mono && !freezable
                                 ? `sticky left-0 z-10 border-r border-r-slate-200 group-hover:bg-brand-50 group-focus:bg-brand-50 ${
                                     row.qc_pass === "Fail" ? "bg-amber-50 shadow-[inset_3px_0_0_rgb(251_191_36)]" : i % 2 ? "bg-slate-50" : "bg-white"
                                   }`
@@ -1354,8 +1378,8 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
                             />
                           </td>,
                         ];
-                      })}
-                      {famCols.map((c) => {
+                      }),
+                      ...famCols.map((c) => {
                         const t = tatOf(row);
                         const none = <span className="text-slate-300" title={tat ? "Only samples that passed Build QC are on the TAT sheet" : ""}>—</span>;
                         return (
@@ -1374,12 +1398,12 @@ export default function SamplePreview({ runNumber, role, onDownload, toolbar }) 
                             )}
                           </td>
                         );
-                      })}
-                      {showReason && (
-                        <td className={`${TD} min-w-[14rem] max-w-[24rem]`}>
+                      }),
+                      ...(showReason ? [(
+                        <td key="qc_reason" className={`${TD} min-w-[14rem] max-w-[24rem]`}>
                           <QcReasonChips reason={row.qc_reason} />
                         </td>
-                      )}
+                      )] : [])])}
                     </tr>
                   ))}
                   {visibleRows.length === 0 && (
