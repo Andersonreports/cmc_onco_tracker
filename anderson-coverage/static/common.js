@@ -55,7 +55,7 @@ function countUp(root){
     if(REDUCED || !isFinite(target)){ show(target); return; }
     const t0 = performance.now(), dur = 900;
     const step = now => {
-      const p = Math.min(1, (now - t0) / dur);
+      const p = Math.max(0, Math.min(1, (now - t0) / dur));   // a frame can carry a time before t0
       show(target * (1 - Math.pow(1 - p, 3)));
       if(p < 1) requestAnimationFrame(step);
     };

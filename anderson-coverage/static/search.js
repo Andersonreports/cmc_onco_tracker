@@ -304,13 +304,34 @@ function render(d){
   out.innerHTML = h; reveal(out);
 }
 
+/* The type dropdown can be left on a type the query cannot be (BRCA1 as a "Chr
+   region"). Returns what the query clearly is instead, or '' to keep the choice.
+   Mistyped regions and rs IDs keep it, so they still get their own error. */
+function mismatch(q, type){
+  if(type === 'auto') return '';
+  const region = /^chr\w+[:\s]+[\d,]+([-\s]+[\d,]+)?$/i.test(q);
+  const rsid = /^rs\d{3,}$/i.test(q);             // not RS1, which is a gene
+  if(region) return type === 'region' ? '' : 'a chromosome region';
+  if(rsid) return type === 'rsid' ? '' : 'an rs ID';
+  if(type !== 'region' && type !== 'rsid') return '';
+  const names = q.split(/[,\s]+/).filter(Boolean);
+  const isName = t => /^[a-z][\w.\-]*$/i.test(t) && !/^chr(\d+|x|y|mt?)$/i.test(t) && !/^rs\d/i.test(t);
+  if(!names.length || !names.every(isName)) return '';
+  if(names.length > 1) return 'a gene list';
+  return /^(NM_|NR_|XM_|XR_|ENST|ENSG|CCDS)/i.test(q) ? 'a transcript ID' : 'a gene name';
+}
+
 async function run(){
   const q = $('#q').value.trim();
   if(!q) return;
   out.innerHTML = skeleton('Checking BED + sample read-depth coverage…');
-  const params = new URLSearchParams({q, type:$('#qtype').value, panel:$('#panel').value});
+  const sel = $('#qtype'), was = sel.options[sel.selectedIndex].text, is = mismatch(q, sel.value);
+  if(is) sel.value = 'auto';
+  const params = new URLSearchParams({q, type:sel.value, panel:$('#panel').value});
   try {
-    render(await api('api/query?'+params.toString()));
+    const d = await api('api/query?'+params.toString());
+    if(is) d.messages = ['“'+q+'” looks like '+is+', so it was searched that way instead of as “'+was+'”.'].concat(d.messages || []);
+    render(d);
   } catch(e){
     out.innerHTML = '<div class="err">Request failed: '+esc(e.message)+'</div>';
   }
