@@ -3426,7 +3426,9 @@ Anderson Diagnostics`;
                     return ''; 
                 }},
                 { title: 'Age', getValue: (r) => {
-                    const s = keyMap.sampleName ? String(r[keyMap.sampleName] || '') : '';
+                    // Drop sample codes such as CYCE-507-26 first: their running number is not an age.
+                    const s = (keyMap.sampleName ? String(r[keyMap.sampleName] || '') : '')
+                        .replace(/\b[A-Z]+[-\/]\d+[-\/]\d{2,4}\b/gi, ' ');
                     let m = s.match(/\b(\d{1,3})\s*(YRS?|Y|MONTHS?|M|DAYS?|D)\b/i);
                     if (m) {
                         let num = parseInt(m[1], 10);
@@ -3435,7 +3437,7 @@ Anderson Diagnostics`;
                         return num + ' ' + label + (num === 1 ? '' : 's');
                     }
                     let m2 = s.match(/[\/\-\s,\|\(]\s*(\d{1,3})\s*[\/\-\s,\|\)]/);
-                    if (m2) {
+                    if (m2 && parseInt(m2[1], 10) <= 120) {
                         let num = parseInt(m2[1], 10);
                         return num + ' Year' + (num === 1 ? '' : 's');
                     }
