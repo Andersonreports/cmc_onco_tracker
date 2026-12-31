@@ -336,14 +336,14 @@ def coverage_slash():
 
 def _mount_coverage_checker() -> None:
     """Mount the Coverage Checker (anderson-coverage/, a Flask/WSGI app) behind
-    this app's session gate. Imported in-process, so it needs no second server;
-    it also still runs standalone via its own start.sh.
+    this app's session gate, its only login. Imported in-process, so it needs no
+    second server.
     """
     if str(COVERAGE_DIR) not in sys.path:
         sys.path.insert(0, str(COVERAGE_DIR))
     try:
         from a2wsgi import WSGIMiddleware
-        import app as coverage_app
+        import wsgi as coverage_app
     except Exception as e:
         hint = ("Install anderson-coverage/requirements.txt to enable it."
                 if isinstance(e, ImportError) else
@@ -359,7 +359,7 @@ def _mount_coverage_checker() -> None:
         if not sess:
             await RedirectResponse("/login")(scope, receive, send)
             return
-        if not access.can_open_tracker(sess.get("acc"), "coverage"):
+        if not access.can_open_coverage(sess.get("acc")):
             home = access.home_for(sess.get("role") or sess.get("acc"))
             await RedirectResponse(home)(scope, receive, send)
             return

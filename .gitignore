@@ -19,6 +19,8 @@ anderson-coverage/server.pid
 anderson-coverage/build/mosdepth/
 anderson-coverage/build/mosdepth_cnv/
 anderson-coverage/build/*.log
+# Gene panel lists (lab data), saved panels and cached results
+anderson-coverage/data/
 
 *.xlsx
 *.xls

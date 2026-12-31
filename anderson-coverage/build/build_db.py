@@ -34,8 +34,8 @@ import glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOSDIR = os.path.join(HERE, "mosdepth")
-PANEL_BED = "/data/bed/hg38_exome_comp_spikein_v2.0.2_targets_sorted.re_annotated.bed"
-PANEL_NAME = "Twist Spikein v2.0.2 (re-annotated)"
+PANEL_BED = "/data/bed/hg38_mane_select_ensembl114_cds.bed"
+PANEL_NAME = "MANE Select CDS (Ensembl 114)"
 GENOME_BUILD = "GRCh38 / hg38"
 THRESHOLDS = [1, 10, 20, 30, 50, 100]
 OUT_DB = os.path.join(os.path.dirname(HERE), "coverage.db")
@@ -53,7 +53,14 @@ _PACK = struct.Struct("<Q6I")   # per type: sum_depth(uint64) + 6 counts(uint32)
 
 
 def load_panel():
-    intervals = []
+    # Some panels (e.g. MANE Select CDS) legitimately repeat the same
+    # (chrom,start,end) for two overlapping/readthrough genes sharing an exon
+    # boundary (e.g. BORCS7 / BORCS7-ASMT). mosdepth reports identical depth
+    # for both -- it's a function of the coordinates alone -- so merge such
+    # rows into one interval with both annotations joined, rather than
+    # silently dropping one via a coordinate-keyed dict downstream.
+    order = []
+    by_key = {}
     with open(PANEL_BED) as fh:
         for line in fh:
             if not line or line[0] == "#":
@@ -61,9 +68,16 @@ def load_panel():
             p = line.rstrip("\n").split("\t")
             if len(p) < 3:
                 continue
-            intervals.append((p[0], int(p[1]), int(p[2]),
-                              p[3] if len(p) > 3 else ""))   # FULL annot, untouched
-    return intervals
+            key = (p[0], int(p[1]), int(p[2]))
+            annot = p[3] if len(p) > 3 else ""
+            if key in by_key:
+                prev = by_key[key]
+                if annot and annot not in prev.split(";"):
+                    by_key[key] = f"{prev};{annot}" if prev else annot
+            else:
+                by_key[key] = annot
+                order.append(key)
+    return [(c, s, e, by_key[(c, s, e)]) for (c, s, e) in order]
 
 
 def replicate_files(slug):
@@ -80,21 +94,28 @@ def replicate_files(slug):
 # (chrom,start,end) key rather than by line number. Coordinates are unique.
 
 def read_means(path, key2id, n):
+    # A BED row that shares (chrom,start,end) with another row (e.g. two
+    # overlapping genes on the same exon) collapses to one interval id in
+    # key2id, so mosdepth -- which emits one line per *original* BED row --
+    # can legitimately revisit the same id more than once here. mosdepth's
+    # value only depends on the coordinates, so re-writing it is harmless;
+    # what we actually need to guarantee is that every id got written at
+    # least once, hence tracking distinct ids rather than raw line count.
     means = [0.0] * n
-    seen = 0
+    seen = set()
     with gzip.open(path, "rt") as fh:
         for line in fh:
             f = line.rstrip("\n").split("\t")
             iid = key2id.get((f[0], int(f[1]), int(f[2])))
             if iid is not None:
-                means[iid] = float(f[4]); seen += 1
-    assert seen == n, f"{path}: matched {seen} != {n}"
+                means[iid] = float(f[4]); seen.add(iid)
+    assert len(seen) == n, f"{path}: matched {len(seen)} distinct ids != {n}"
     return means
 
 
 def read_thresholds(path, key2id, n):
     counts = [None] * n
-    seen = 0
+    seen = set()
     with gzip.open(path, "rt") as fh:
         for line in fh:
             if line.startswith("#"):
@@ -102,8 +123,8 @@ def read_thresholds(path, key2id, n):
             f = line.rstrip("\n").split("\t")
             iid = key2id.get((f[0], int(f[1]), int(f[2])))
             if iid is not None:
-                counts[iid] = tuple(int(x) for x in f[4:10]); seen += 1
-    assert seen == n, f"{path}: matched {seen} != {n}"
+                counts[iid] = tuple(int(x) for x in f[4:10]); seen.add(iid)
+    assert len(seen) == n, f"{path}: matched {len(seen)} distinct ids != {n}"
     return counts
 
 

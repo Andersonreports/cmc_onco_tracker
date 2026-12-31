@@ -515,6 +515,21 @@ body {
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ── Page tabs: Clinical History / Coverage Checker ── */
+.page-tabs { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 11px; padding: 4px; }
+.page-tab {
+    display: inline-flex; align-items: center; gap: 7px; padding: 8px 18px;
+    border: 1px solid transparent; border-radius: 8px; background: none; cursor: pointer;
+    font-family: var(--font-pro); font-size: 13px; font-weight: 700; color: var(--text-mid); white-space: nowrap;
+}
+.page-tab [data-lucide] { width: 15px; height: 15px; }
+.page-tab:hover { color: var(--primary); }
+.page-tab.active { background: var(--surface); color: var(--primary); border-color: rgba(91, 75, 191,0.18); box-shadow: var(--shadow-sm); }
+.coverage-view { display: none; flex: 1; min-height: 0; }
+.coverage-view iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+body.show-coverage .coverage-view { display: flex; }
+body.show-coverage .app-shell, body.show-coverage .history-actions { display: none !important; }
+
 /* ── Sidebar toggle (mobile only) ── */
 .sidebar-toggle { display: none; }
 
@@ -529,6 +544,10 @@ body {
 @media (max-width: 768px) {
   body { height: auto; overflow-y: auto; overflow-x: hidden; }
   .top-page-banner { padding: 10px 14px; position: sticky; top: 0; z-index: 1000; }
+  .banner-content { flex-wrap: wrap; gap: 10px; }
+  .page-tabs { order: 3; width: 100%; }
+  .page-tab { flex: 1; justify-content: center; padding: 8px 6px; }
+  .coverage-view { height: calc(100vh - 120px); flex: none; }
   .btn-sync-compact span { display: none; }
   .btn-sync-compact { padding: 8px 10px; }
   .btn-export { display: none; }
@@ -584,7 +603,11 @@ body {
                     <span class="breadcrumb-current">Clinical History Tracker</span>
                 </div>
             </div>
-            <div style="display:flex; gap:8px; align-items:center;">
+            <div class="page-tabs" role="tablist">
+                <button class="page-tab active" id="page-tab-history" role="tab" aria-selected="true" onclick="switchPageTab('history')"><i data-lucide="clipboard-list"></i>Clinical History</button>
+                <button class="page-tab" id="page-tab-coverage" role="tab" aria-selected="false" onclick="switchPageTab('coverage')"><i data-lucide="activity"></i>Coverage Checker</button>
+            </div>
+            <div class="history-actions" style="display:flex; gap:8px; align-items:center;">
                 <button class="btn-export" onclick="exportData()">Export</button>
                 <button id="sync-btn" class="btn-sync-compact">
                     <i data-lucide="refresh-cw"></i>
@@ -792,6 +815,11 @@ body {
         <div id="panel-overlay" class="panel-overlay"></div>
     <div id="sidebar-overlay" class="sidebar-overlay" onclick="toggleSidebar()"></div>
     </div>
+
+    <!-- Coverage Checker tab: the app mounted at /anderson-coverage/, loaded on first use -->
+    <section id="coverage-view" class="coverage-view" role="tabpanel">
+        <iframe id="coverage-frame" title="Coverage Checker"></iframe>
+    </section>
 
     <!-- Manual Mail Compose Modal -->
     <div id="manual-mail-overlay" style="display:none; position:fixed; inset:0; background:rgba(44,30,20,0.32); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center;">
@@ -2143,6 +2171,24 @@ function switchStatusTab(status, btn) {
     state.filters.status = status;
     state.currentPage = 1;
     applyFilters();
+}
+
+function switchPageTab(tab) {
+    const coverage = tab === 'coverage';
+    document.body.classList.toggle('show-coverage', coverage);
+    ['history', 'coverage'].forEach(name => {
+        const btn = document.getElementById(`page-tab-${name}`);
+        btn.classList.toggle('active', name === tab);
+        btn.setAttribute('aria-selected', String(name === tab));
+    });
+    const frame = document.getElementById('coverage-frame');
+    if (coverage && !frame.getAttribute('src')) {
+        frame.addEventListener('load', () => {
+            // Signed out: the server sends the tab to the login page, so show that full-page.
+            if (frame.contentWindow.location.pathname === '/login') window.location.href = '/login';
+        });
+        frame.src = '/anderson-coverage/?embed=1';
+    }
 }
 
 function toggleSidebar() {

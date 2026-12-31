@@ -255,7 +255,7 @@ function resolveAlias(token) { return GENE_ALIASES.get(token.toUpperCase()) || n
 // Panel DBs are known upfront but fetched lazily — only the default is loaded
 // at startup, and switching the dropdown fetches the other on first use.
 const PANEL_FILES = [
-  { file: 'coverage.db',     label: 'Twist Spikein v2.0.2 (re-annotated)' },
+  { file: 'coverage.db',     label: 'MANE Select CDS (Ensembl 114)' },
   { file: 'coverage_cnv.db', label: 'Spike-in CNV backbone panel' },
 ];
 let SQLModule    = null;             // sql.js module, loaded once

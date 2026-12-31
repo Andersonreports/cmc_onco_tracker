@@ -269,6 +269,13 @@ def can_open_tracker(accesses, key: str) -> bool:
     return key in tracker_keys(accesses)
 
 
+def can_open_coverage(accesses) -> bool:
+    """The Coverage Checker is also a tab inside the Clinical History Tracker, so
+    anyone who may open that tracker may use it."""
+    return (can_open_tracker(accesses, "coverage")
+            or can_open_tracker(accesses, "clinical-history"))
+
+
 def _section_chain(section_key: str) -> list[str]:
     chain, cur = [], section_key
     while cur:

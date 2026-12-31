@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coverage Checker</title>
+<link rel="icon" href="static/anderson.png">
+<link rel="stylesheet" href="static/app.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+<div class="report-header">
+  <div class="wrap hdr-inner">
+    <img src="static/anderson.png" class="brand-logo" id="logo-home" title="Home" style="cursor:pointer" alt="Anderson Diagnostics &amp; Labs">
+    <div class="hdr-text">
+      <h1>Coverage Checker</h1>
+      <div class="meta">
+        <span>Genome build: {{ build }}</span>
+        <span>Gene, panel &amp; sample read-depth coverage</span>
+        <span id="hdr-date"></span>
+      </div>
+    </div>
+    {% if parent_url %}<div class="userbox"><a href="{{ parent_url }}"><button class="ghost" type="button">&#8592; Back</button></a></div>{% endif %}
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" role="tablist">
+    <button class="homebtn" id="go-home" type="button" title="Back to the start screen" aria-label="Home"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Home</span></button>
+    <button class="tab on" role="tab" data-tab="search" id="tab-search">Gene / region search</button>
+    <button class="tab" role="tab" data-tab="panels" id="tab-panels">Panel coverage <span class="cnt" id="pcount">…</span></button>
+    <div class="tab-ind" id="tab-ind"></div>
+    <svg class="helix" id="helix" aria-hidden="true"></svg>
+  </div>
+
+  <!-- ── Search tab (single gene, gene list, region, transcript, rsID) ── -->
+  <section class="pane on" id="pane-search" role="tabpanel">
+    <div class="searchbar">
+      <form id="qform" autocomplete="off">
+        <input type="text" id="q" placeholder="Gene(s): BRCA1 or BRCA1, BRCA2, TP53 · region chr17:43044295-43125483 · NM_007294.4 · rs6265" autofocus>
+        <select id="qtype">
+          <option value="auto">Auto-detect</option>
+          <option value="gene">Gene name</option>
+          <option value="region">Chr region</option>
+          <option value="transcript">NM / transcript ID</option>
+          <option value="rsid">rs ID</option>
+        </select>
+        <select id="panel" class="design-sel" title="Capture design to check against"></select>
+        <button type="submit">Check coverage</button>
+      </form>
+      <div class="hint">Examples:
+        <code class="ex">BRCA1</code>
+        <code class="ex">BRCA1, BRCA2, TP53</code>
+        <code class="ex">chr17:43044295-43125483</code>
+        <code class="ex">NM_007294.4</code>
+        <code class="ex">rs6265</code>
+        · or check a whole clinical panel in the <b>Panel coverage</b> tab.
+      </div>
+      <div class="samplebox">
+        <div class="samplebox-h">Sample read-depth coverage is included automatically with every search:</div>
+        <div id="samplelist" class="samplelist"><span style="color:#888">loading…</span></div>
+      </div>
+    </div>
+    <div id="out"></div>
+  </section>
+
+  <!-- ── Panel coverage tab ─────────────────────────────────────────── -->
+  <section class="pane" id="pane-panels" role="tabpanel">
+    <div class="card" id="plib">
+      <div class="pfilters">
+        <input type="search" id="psearch" placeholder="Search panels by name, category or gene (e.g. epilepsy, Cardio, MYH7)">
+        <div class="chips" id="srcchips">
+          <div class="chip-ind" id="chip-ind"></div>
+          <button class="chip on" data-src="">All<span class="n" id="n-all"></span></button>
+          <button class="chip" data-src="Anderson tests">Exome tests<span class="n" id="n-test"></span></button>
+          <button class="chip" data-src="Anderson organ">Anderson organ<span class="n" id="n-organ"></span></button>
+          <button class="chip" data-src="My panels">My panels<span class="n" id="n-user"></span></button>
+        </div>
+        <select id="pcat" title="Category"><option value="">All categories</option></select>
+        <select id="pdesign" class="design-sel" title="Capture design to check against"></select>
+        <button type="button" id="btn-new">+ New panel</button>
+      </div>
+      <div class="hint" id="libinfo"></div>
+      <div class="pgrid" id="pgrid"></div>
+      <div class="morewrap" id="pmore"></div>
+    </div>
+    <div id="pout"></div>
+  </section>
+</div>
+
+<!-- new / edit panel -->
+<div class="modal-bg" id="m-panel" role="dialog" aria-modal="true" aria-labelledby="mp-title">
+  <div class="modal">
+    <h3 id="mp-title">New panel</h3>
+    <label for="mp-name">Panel name</label>
+    <input type="text" id="mp-name" maxlength="120" placeholder="e.g. Hearing loss – in-house v1">
+    <label for="mp-genes">Genes</label>
+    <textarea id="mp-genes" placeholder="Paste gene symbols — separated by commas, spaces or new lines"></textarea>
+    <div class="note"><span id="mp-count">0 genes</span> · legacy symbols are mapped to their current name when checked.</div>
+    <div class="merr" id="mp-err"></div>
+    <div class="row">
+      <button class="ghost" type="button" data-close>Cancel</button>
+      <button class="ghost" type="button" id="mp-check">Check without saving</button>
+      <button type="button" id="mp-save">Save panel</button>
+    </div>
+  </div>
+</div>
+
+<div class="tip" id="tip"></div>
+<div class="toasts" id="toasts"></div>
+
+<script src="static/common.js"></script>
+<script src="static/search.js"></script>
+<script src="static/panels.js"></script>
+</body>
+</html>

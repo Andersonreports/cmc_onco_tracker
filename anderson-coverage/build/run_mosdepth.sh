@@ -2,11 +2,12 @@
 # Run mosdepth over the reference panel for every reference BAM.
 set -euo pipefail
 MOS=/home/nextflowserver/miniconda3/envs/mosdepth_env/bin/mosdepth
-BED=/data/bed/hg38_exome_comp_spikein_v2.0.2_targets_sorted.re_annotated.bed
+BED=/data/bed/hg38_mane_select_ensembl114_cds.bed
 BAMDIR=/data/bed/reference
-OUT=/data/bed/webapp/build/mosdepth
+OUT=/data/anderson-coverage/build/mosdepth
 THR=1,10,20,30,50,100
 MAXJOBS=9
+mkdir -p "$OUT"
 cd "$OUT"
 run_one() {
   local slug="$1" bam="$2" base
