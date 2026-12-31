@@ -295,9 +295,9 @@ def do_query(q, qtype, panel_name, sample_accs=None):
         for name in names:
             idxs = panel.rows_for_token(name)
             alias = None
-            if not idxs:
-                idxs = panel.free_text(name)
-            elif name.upper() not in panel.token_map:
+            # No partial-text fallback in a list: H19 would silently be given the
+            # coverage of PCDH19. An unknown name is reported as not found.
+            if idxs and name.upper() not in panel.token_map:
                 alias = resolve_alias(name)
             rows = rows_payload(panel, idxs)
             all_idxs.extend(idxs)
