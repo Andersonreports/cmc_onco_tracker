@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import secrets
+import time
 from pathlib import Path
 
 from env_loader import load_backend_env
@@ -99,6 +100,33 @@ def get(mobile: str) -> dict | None:
     return None
 
 
+# Every request asks for the signed-in person's role, so answers are kept for a few seconds.
+_ROLE_TTL = 10
+_role_cache: dict[str, tuple[float, str | None]] = {}
+
+
+def current_role(mobile: str, signed_in_as: str) -> str | None:
+    """The role assigned now, so a change reaches people already signed in; None once removed.
+
+    Keeps the role they signed in with when the database cannot be read: an outage must
+    not sign everyone out.
+    """
+    key = normalize_mobile(mobile)
+    hit = _role_cache.get(key)
+    if hit and time.monotonic() - hit[0] < _ROLE_TTL:
+        return hit[1]
+    try:
+        if backend_name() == "file" and db.is_configured():
+            role = signed_in_as  # roles.json is only standing in for an unreachable database
+        else:
+            role = (get(key) or {}).get("role")
+    except Exception as e:
+        print(f"role_store: could not read the current role ({e}).")
+        role = signed_in_as
+    _role_cache[key] = (time.monotonic(), role)
+    return role
+
+
 def accesses(mobile: str) -> list[str]:
     mapping = get(mobile)
     return access.normalize((mapping or {}).get("role"))
@@ -106,6 +134,7 @@ def accesses(mobile: str) -> list[str]:
 
 def set_role(mobile: str, role: str, name: str | None = None) -> None:
     key = normalize_mobile(mobile)
+    _role_cache.pop(key, None)
     if backend_name() == "mysql":
         db.set_role(key, role, name)
         return
@@ -123,6 +152,7 @@ def set_role(mobile: str, role: str, name: str | None = None) -> None:
 
 def delete(mobile: str) -> bool:
     key = normalize_mobile(mobile)
+    _role_cache.pop(key, None)
     if backend_name() == "mysql":
         return db.delete_role(key) > 0
     rows = _file_load()

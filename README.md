@@ -158,8 +158,9 @@ Login is mobile number + OTP against an external genetics-auth service
 separate admin password reset flow in `backend/admin_api.py`). A signed
 session cookie (`backend/auth.py`) then carries either a role name or a
 raw list of tracker keys (`backend/access.py`'s `normalize()` handles both,
-so old pre-role stored values keep working). Admins manage per-user roles at
-`/admin/`.
+so old pre-role stored values keep working). The role is looked up again on
+each request (kept for 10 seconds), so a change or removal also reaches people
+already signed in. Admins manage per-user roles at `/admin/`.
 
 ## Notes on individual trackers
 
@@ -188,7 +189,7 @@ so old pre-role stored values keep working). Admins manage per-user roles at
 
 ## QC Hub
 
-The Germline Exome QC Hub lives in this repo and runs inside this server (`/qc`): backend in the single folder `backend/qc_hub/` (code, tests, data and the VSWarehouse Node service), built frontend in `frontend/qc-hub/`. Roles: admin sees all four cards and is Bioinfo Head in the Hub; Anderson Primary Team / Team Lead get the NGS cards (Primary Team Head / Primary Team in the Hub); `cmc-primary` / `cmc-lead` get the CMC cards; `qc-wetlab` / `cmc-wetlab` go straight into their lab's Hub as Wet Lab. A role only opens its own lab's Hub. Team Member has no QC Hub access. Only admin / Primary Team / Primary Team Head / Bioinfo Head may open the VSWarehouse Monitors.
+The Germline Exome QC Hub lives in this repo and runs inside this server (`/qc`): backend in the single folder `backend/qc_hub/` (code, tests, data and the VSWarehouse Node service), built frontend in `frontend/qc-hub/`. Roles: admin is the Bioinfo Team Lead: all four cards, and Bioinfo Team Head in the Hub; Anderson Primary Team gets the two NGS cards (NGS QC Hub and NGS VSWarehouse Monitor) and is Primary Team in the Hub; Primary Team Lead (`and-bioinfo-primary-lead`) gets all four cards and is Primary Team Lead in the Hub; `cmc-primary` / `cmc-lead` get the CMC cards; `qc-wetlab` / `cmc-wetlab` go straight into their lab's Hub as Wet Lab. A role only opens its own lab's Hub. Anderson's other Team Leads (`and-bioinfo-lead`) and Team Members have no QC Hub access. Only admin / Primary Team / Primary Team Head / Bioinfo Head may open the VSWarehouse Monitors.
 
 - **Settings** (mail, VSWarehouse licence and sheet ids, shared-drive path `NGS_EXPORT_DIR`) are in `backend/.env` next to the tracker's own; see `backend/.env.example`.
 - **Data** (SQLite per lab, uploads) stays on the machine, git-ignored: `backend/qc_hub/data` (NGS) and `backend/qc_hub/data-cmc` (CMC), or wherever `NGS_DATA_DIR` / `CMC_DATA_DIR` point.

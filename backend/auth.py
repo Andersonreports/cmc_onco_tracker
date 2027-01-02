@@ -80,7 +80,10 @@ def read_session(token: str | None) -> dict | None:
             body + "=" * (-len(body) % 4)))
         if payload.get("exp", 0) < int(time.time()):
             return None
-        payload["acc"] = access.normalize(payload.get("acc") or payload.get("role"))
+        role = role_store.current_role(payload.get("sub", ""), payload.get("role"))
+        if not role:
+            return None
+        payload["role"], payload["acc"] = role, access.normalize(role)
         return payload
     except Exception:
         return None

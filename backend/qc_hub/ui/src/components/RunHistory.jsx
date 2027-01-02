@@ -220,6 +220,7 @@ export default function RunHistory({ runNumber, user, onBack, onChanged, onSilen
       }
     : null;
   const canBuild = role === "primary_head" || role === "bioinfo_head";
+  const canRemove = role === "primary_head" || role === "bioinfo_head";
   const autoMode = run.current_stage === "pdf_head_review" && pdfSource ? "pdf" : canBuild ? "build" : "sample";
   const wanted = mainMode ?? autoMode;
   const modeNow = wanted === "pdf" && !pdfSource ? "sample" : wanted === "build" && !canBuild ? "sample" : wanted;
@@ -322,7 +323,7 @@ export default function RunHistory({ runNumber, user, onBack, onChanged, onSilen
           sideView={sideView}
         />
         <div className="ml-auto flex items-center gap-2">
-          {(canRevert || canMail || role === "bioinfo_head") && (
+          {(canRevert || canMail || canRemove) && (
             <div className="relative">
               <button
                 onClick={() => setMoreOpen((o) => !o)}
@@ -364,7 +365,7 @@ export default function RunHistory({ runNumber, user, onBack, onChanged, onSilen
                       </span>
                     </button>
                   ))}
-                  {role === "bioinfo_head" && (
+                  {canRemove && (
                     <button
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => { setMoreOpen(false); handleDeleteRun(); }}

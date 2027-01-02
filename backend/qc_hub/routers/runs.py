@@ -354,11 +354,11 @@ def get_run(run_number: str, db: Session = Depends(get_db), user: models.User = 
 @router.delete("/{run_number}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_run(
     run_number: str,
-    db: Session = Depends(get_db), user: models.User = Depends(require_role("bioinfo_head")),
+    db: Session = Depends(get_db), user: models.User = Depends(require_role("primary_head", "bioinfo_head")),
 ):
     """Permanently remove a run and everything on it — history, files, the live
-    sheet, notifications. Bioinfo Team Head only, since they're the last sign-off
-    and best placed to judge a run was created in error. There's no undo."""
+    sheet, notifications. Primary Team Lead and Bioinfo Team Head only, since they
+    approve runs and can judge that one was created in error. There's no undo."""
     run = _run_or_404(db, run_number)
 
     stored_paths = [

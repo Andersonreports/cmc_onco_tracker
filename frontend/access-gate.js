@@ -47,7 +47,7 @@
     (el.querySelector('.body') || el).appendChild(note);
     el.addEventListener('click', function (e) {
       e.preventDefault();
-      toast("You don't have access");
+      toast('Access denied');
     });
   }
 

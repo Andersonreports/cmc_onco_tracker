@@ -21,19 +21,18 @@ from .tenancy import current_org
 DEFAULT_ORG = "ngs"
 
 # Tracker access role -> Hub workflow role, for each lab (the Hub's NGS = Anderson, CMC = Ranipet).
-# A role only opens the lab it belongs to; the admin and Anderson's team lead open both.
+# A role only opens the lab it belongs to; the admin (who is the Bioinfo Team Lead)
+# and Anderson's Primary Team Lead open both. Anderson's other team leads and members have no Hub access.
 ROLE_MAPS = {
     "ngs": {
         "admin": "bioinfo_head",
-        "and-bioinfo-lead": "primary_head",
-        "and-bioinfo": "primary_head",  # older stored value, same as lead
+        "and-bioinfo-primary-lead": "primary_head",
         "and-bioinfo-primary": "primary_team",
         "qc-wetlab": "wetlab",
     },
     "cmc": {
         "admin": "bioinfo_head",
-        "and-bioinfo-lead": "primary_head",  # Anderson team leads work in both labs
-        "and-bioinfo": "primary_head",
+        "and-bioinfo-primary-lead": "primary_head",  # Anderson's Primary Team Lead works in both labs
         "cmc-lead": "primary_head",
         "cmc-primary": "primary_team",
         "cmc-wetlab": "wetlab",

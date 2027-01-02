@@ -32,7 +32,7 @@ def go(role, sub="9000000001", org="ngs", dest="hub", name="Test Person"):
 
 class TrackerSignInTest(unittest.TestCase):
     def test_role_mapping(self):
-        for tracker, hub in [("admin", "bioinfo_head"), ("and-bioinfo-lead", "primary_head"),
+        for tracker, hub in [("admin", "bioinfo_head"), ("and-bioinfo-primary-lead", "primary_head"),
                              ("and-bioinfo-primary", "primary_team"), ("qc-wetlab", "wetlab")]:
             self.assertEqual(T.hub_role_for(tracker, "ngs"), hub)
         for tracker, hub in [("cmc-lead", "primary_head"), ("cmc-primary", "primary_team"),
@@ -56,7 +56,7 @@ class TrackerSignInTest(unittest.TestCase):
 
     def test_role_is_refreshed_on_next_entry(self):
         go("qc-wetlab", sub="9000000003")
-        _, html = go("and-bioinfo-lead", sub="9000000003")
+        _, html = go("and-bioinfo-primary-lead", sub="9000000003")
         self.assertEqual(session_of(html)["u"]["role"], "primary_head")
 
     def test_cmc_lab_has_its_own_database_and_keys(self):
@@ -76,7 +76,7 @@ class TrackerSignInTest(unittest.TestCase):
     def test_a_role_cannot_cross_labs(self):
         self.assertEqual(go("cmc-lead", "9100000002", org="ngs")[0], 403)
         self.assertEqual(go("and-bioinfo-primary", "9100000003", org="cmc")[0], 403)
-        self.assertEqual(go("and-bioinfo-lead", "9100000009", org="cmc")[0], 200)  # Anderson leads open both
+        self.assertEqual(go("and-bioinfo-primary-lead", "9100000009", org="cmc")[0], 200)  # Primary Team Leads open both
         self.assertEqual(go("admin", "9100000004", org="nowhere")[0], 400)
         self.assertEqual(go("admin", "9100000005", org="cmc")[0], 200)  # admin opens both
 
@@ -88,7 +88,8 @@ class TrackerSignInTest(unittest.TestCase):
         self.assertEqual(session_of(go("and-bioinfo-primary", "9100000008", dest="vsw")[1])["d"], "/qc/ngs/vswarehouse")
 
     def test_no_role_no_entry(self):
-        self.assertEqual(go("and-bioinfo-member", "9000000005")[0], 403)
+        for role in ("and-bioinfo-member", "and-bioinfo-lead", "and-bioinfo"):
+            self.assertEqual(go(role, "9000000005")[0], 403)
         self.assertEqual(go("cmc", "9000000006")[0], 403)
         self.assertEqual(go("admin", "")[0], 403)
 

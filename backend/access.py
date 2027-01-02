@@ -118,8 +118,15 @@ ROLES = {
         "duty": "primary",
         "plus": ("germline-qc", "vsw-ngs"),  # the NGS cards of the QC Hub module
     },
+    # The other team leads: every Anderson tracker, no QC Hub.
     "and-bioinfo-lead": {
         "label": "Anderson + Bioinfo · Team Lead",
+        "sections": ("anderson",),
+        "home": "/anderson/",
+        "duty": "lead",
+    },
+    "and-bioinfo-primary-lead": {
+        "label": "Anderson + Bioinfo · Primary Team Lead",
         "sections": ("anderson",),
         "home": "/anderson/",
         "duty": "lead",
@@ -169,6 +176,7 @@ ROLES = {
         "home": "/germline-qc-cmc/",
         "direct": True,
     },
+    # Also the Bioinfo Team Lead: Bioinfo Team Head in the QC Hub.
     ADMIN: {
         "label": "Admin",
         "everything": True,
