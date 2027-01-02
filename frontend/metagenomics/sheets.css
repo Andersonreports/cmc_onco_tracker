@@ -57,8 +57,8 @@ button:disabled { opacity: .6; cursor: wait; }
 
 /* Sidebar */
 .sidebar { position: sticky; top: 22px; padding: 20px; }
-.back { display: inline-block; margin: 0 0 14px 8px; color: var(--muted); font-size: 13px; text-decoration: none; }
-.back:hover { color: var(--text); text-decoration: underline; }
+.back { display: inline-block; margin: 0 0 16px; padding: 8px 18px; border-radius: 6px; background: #5b4b8a; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; }
+.back:hover { background: #47396f; }
 .brand { display: flex; gap: 12px; align-items: center; margin-bottom: 26px; }
 .logo { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 16px; background: var(--ink); color: var(--on-ink); }
 .logo svg { width: 26px; height: 26px; }
