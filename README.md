@@ -192,7 +192,7 @@ The Germline Exome QC Hub lives in this repo and runs inside this server (`/qc`)
 
 - **Settings** (mail, VSWarehouse licence and sheet ids, shared-drive path `NGS_EXPORT_DIR`) are in `backend/.env` next to the tracker's own; see `backend/.env.example`.
 - **Data** (SQLite per lab, uploads) stays on the machine, git-ignored: `backend/qc_hub/data` (NGS) and `backend/qc_hub/data-cmc` (CMC), or wherever `NGS_DATA_DIR` / `CMC_DATA_DIR` point.
-- **Python packages** are in `backend/requirements.txt`. **VSWarehouse Monitor** also needs Node.js and `cd backend/qc_hub/vswarehouse && npm install`.
+- **Python packages** are in `backend/requirements.txt`. **VSWarehouse Monitor** also needs Node.js 20 or newer on the server (set `VSW_NODE` to its full path if it is not found); its npm packages are installed on first start. The Docker image includes both.
 - **Frontend**: the built files (just `index.html` plus its JS and CSS) are directly in `frontend/qc-hub/` and are committed (there is no Node build step here). The Hub's source is `backend/qc_hub/ui`; after changing it run `cd backend/qc_hub/ui && npm install && npm run build` (it writes into `frontend/qc-hub/`) and commit the result. `frontend/qc-hub/` is served only through the gated `/qc` mount, never as plain static files.
 - **Tests**: from `backend/`, `python -m unittest discover -s qc_hub/tests -t .`.
 - If the Hub's packages are missing the tracker still starts; the log says `[qc-hub] not mounted` and the cards answer 503.

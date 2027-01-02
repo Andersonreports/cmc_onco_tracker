@@ -12,6 +12,7 @@ backend/.auth_secret
 backend/roles.json
 backend/users.json
 backend/tracker_local_fields.json
+backend/tracker_local_fields.backup-*.json
 backend/db_setup.sql
 
 anderson-coverage/server.log
@@ -44,6 +45,7 @@ backend/qc_hub/data/
 backend/qc_hub/data-cmc/
 backend/qc_hub/vswarehouse.log
 backend/qc_hub/vswarehouse/node_modules/
+backend/qc_hub/vswarehouse/.install-*/
 backend/qc_hub/ui/node_modules/
 
 # ...but these two QC Hub files are real parts of it (the blank consolidated-workbook template the Hub builds
