@@ -16,12 +16,14 @@ os.environ["NGS_EXPORT_DIR"] = ""
 import access
 import auth
 import backend
+import metagenomics_api
 import role_store
 
 MOBILE = "9000000101"
 NGS = ["/germline-qc/", "/vsw-ngs/"]
 CMC = ["/germline-qc-cmc/", "/vsw-cmc/"]
-ANDERSON = ["/anderson/", "/bioinfo/", "/exome-tracker/", "/clinical-history/", "/cmc-sample-tracking/"]
+ANDERSON = ["/anderson/", "/bioinfo/", "/exome-tracker/", "/clinical-history/", "/cmc-sample-tracking/",
+            "/metagenomics/"]
 
 
 class Reply:
@@ -124,6 +126,25 @@ class AccessRolesTest(unittest.TestCase):
                 if page.status_code == 200 else None
             self.assertEqual(c.delete("/qc/api/runs/RM1", token).status_code, status, role)
             self.assertEqual(run_exists(), status != 204, role)
+
+    def test_metagenomics_data_needs_the_tracker(self):
+        state = {"samples": [{"id": "MG1"}], "error": ""}
+        sheets = mock.Mock(get=lambda force=False: dict(state, forced=force))
+        api = "/metagenomics/api/sheet"
+        with mock.patch.object(metagenomics_api, "_source", sheets):
+            for role in ("and-bioinfo-primary", "and-bioinfo-member", "admin"):
+                reply = self.sign_in(role).get(api)
+                self.assertEqual((reply.status_code, json.loads(reply.text)["samples"]), (200, state["samples"]), role)
+            for role in ("cmc-primary", "qc-wetlab", "clinical-history-only"):
+                self.assertEqual(self.sign_in(role).get(api).status_code, 403, role)
+            self.assertEqual(SignedIn("nobody").get(api).status_code, 401)
+
+    def test_metagenomics_says_when_its_sheets_are_not_set_up(self):
+        with mock.patch.object(metagenomics_api, "_source", None), \
+                mock.patch.object(metagenomics_api, "CONFIG_PATH", Path(tempfile.mkdtemp()) / "metagenomics_sheets.json"):
+            reply = self.sign_in("and-bioinfo-primary").get("/metagenomics/api/sheet")
+        self.assertEqual(reply.status_code, 503)
+        self.assertIn("not set up", reply.text)
 
     def test_role_change_and_removal_reach_a_signed_in_person(self):
         c = self.sign_in("and-bioinfo-primary-lead")

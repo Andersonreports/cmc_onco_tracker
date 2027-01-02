@@ -37,6 +37,9 @@ backend/it-*.md
 backend/exome_notifications.json
 backend/exome_teams.json
 
+# Metagenomics: links to the lab's Google Sheets, which open patient data
+backend/metagenomics_sheets.json
+
 # QC Hub: its data and logs stay on the machine (its settings are in backend/.env, ignored above). The built
 # frontend (frontend/qc-hub/) is committed because the tracker has no Node build step; its source is
 # backend/qc_hub/ui, rebuild with

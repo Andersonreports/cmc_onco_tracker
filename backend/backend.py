@@ -12,6 +12,7 @@ from auth import router as auth_router, read_session, renew_session_cookie, COOK
 from admin_api import router as admin_router
 from exome_api import router as exome_tracker_router
 from cmc_sample_tracking_api import router as cmc_sample_tracking_router
+from metagenomics_api import router as metagenomics_router
 import access
 import exome_roles
 import reports_client
@@ -44,6 +45,7 @@ app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(exome_tracker_router)
 app.include_router(cmc_sample_tracking_router)
+app.include_router(metagenomics_router)
 
 
 @app.exception_handler(reports_client.ReportsAPIUnsupported)
@@ -288,6 +290,19 @@ def cmc_sample_tracking_page(anderson_session: str | None = Cookie(default=None)
         headers={"Cache-Control": "no-store, no-cache, must-revalidate",
                  "Pragma": "no-cache"},
     )
+
+
+@app.get("/metagenomics", include_in_schema=False)
+def metagenomics_slash():
+    return RedirectResponse("/metagenomics/")
+
+
+@app.get("/metagenomics/", response_class=HTMLResponse)
+def metagenomics_page(anderson_session: str | None = Cookie(default=None)):
+    sess = read_session(anderson_session)
+    if not sess:
+        return _to_login()
+    return _gate(sess, access.can_open_tracker(sess["acc"], "metagenomics"), "metagenomics/index.html")
 
 
 # The QC Hub runs inside this app (qc-hub/, mounted at /qc below). Each tracker key here opens one lab's

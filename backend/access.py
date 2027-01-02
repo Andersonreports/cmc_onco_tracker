@@ -61,6 +61,12 @@ TRACKERS = {
         "page": "cmc-sample-tracking.html",
         "section": "bioinfo",
     },
+    "metagenomics": {
+        "label": "Metagenomics Sample Tracker",
+        "path": "/metagenomics/",
+        "page": "metagenomics/index.html",
+        "section": "bioinfo",
+    },
     # The Hub and the VSWarehouse Monitor each exist once per lab (NGS = Anderson, CMC =
     # Ranipet); the tracker decides which lab a person enters by which card they hold.
     "vsw-ngs": {

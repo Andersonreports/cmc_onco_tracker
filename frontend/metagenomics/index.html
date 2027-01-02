@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Metagenomics Sample Tracker</title>
+  <link rel="icon" type="image/png" href="/and-logo.png">
+  <link rel="stylesheet" href="sheets.css">
+</head>
+<body>
+  <aside class="sidebar card">
+    <a class="back" href="/bioinfo/">&larr; Bioinfo Trackers</a>
+    <div class="brand">
+      <span class="logo" id="logo"></span>
+      <div><h1>Metagenomics</h1><small>Sample Tracker</small></div>
+    </div>
+    <h2 class="caption">Views</h2>
+    <nav id="views" aria-label="View"></nav>
+    <hr>
+    <h2 class="caption">Sample cohort</h2>
+    <nav id="tabs" aria-label="Sheet tab"></nav>
+  </aside>
+
+  <main>
+    <header class="toolbar card">
+      <input id="find" type="search" placeholder="Find ( / )" aria-label="Find a sample by ID, name or client, then press Enter">
+      <button id="toggle-filters" aria-controls="filterbar"></button>
+      <span class="sync" id="sync"></span>
+      <button class="primary" id="refresh"></button>
+      <button class="round" id="bell" title="Alerts" aria-label="Alerts"></button>
+      <button class="round" id="theme" title="Light or dark" aria-label="Switch between light and dark"></button>
+    </header>
+    <p class="error" id="error" role="alert"></p>
+    <div class="card filterbar" id="filterbar">
+      <label id="l-q">Search<input id="f-q" type="search" placeholder="ID, name, client, test or type"></label>
+      <label id="l-run">Run<select id="f-run"></select></label>
+      <label id="l-step">Stage<select id="f-step"></select></label>
+      <label id="l-status">Status<select id="f-status"></select></label>
+      <label id="l-test">Test<select id="f-test"></select></label>
+      <label id="l-type">Sample type<select id="f-type"></select></label>
+      <label id="l-client">Client<select id="f-client"></select></label>
+      <label id="l-group">Report group<select id="f-group"></select></label>
+      <div id="when"></div>
+      <label id="l-from"><span id="from-label">Received from</span><input id="f-from" type="date"></label>
+      <label id="l-to">To<input id="f-to" type="date"></label>
+      <button id="clear">Clear</button>
+    </div>
+
+    <div id="dashboard">
+      <div class="stats" id="stats"></div>
+      <div id="detail"></div>
+      <section class="card soon" id="soon"></section>
+      <div class="charts">
+        <section class="card chart" id="chart"></section>
+        <section class="card chart" id="pipeline"></section>
+      </div>
+    </div>
+
+    <section class="card soon" id="soon-top" hidden></section>
+    <section class="card steps" id="steps"></section>
+
+    <nav class="card" id="subtabs" aria-label="All Samples and the tabs of the register sheet"></nav>
+
+    <div id="narrow">
+      <div class="pills" id="categories"></div>
+      <div id="chips"></div>
+    </div>
+
+    <section class="card listing" id="listing"></section>
+  </main>
+
+  <dialog id="dialog"></dialog>
+  <script src="sheets.js"></script>
+</body>
+</html>

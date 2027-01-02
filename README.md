@@ -36,6 +36,7 @@ Current trackers (all under **Bioinfo Trackers**, `/bioinfo/`, unless noted):
 | QC Hub module (section `qc-hub`, `/qc-hub/`, a card inside Bioinfo Trackers) | `/qc-hub/` → four cards: NGS QC Hub `/germline-qc/`, NGS VSWarehouse Monitor `/vsw-ngs/`, CMC QC Hub `/germline-qc-cmc/`, CMC VSWarehouse Monitor `/vsw-cmc/` | the Germline Exome QC Hub **copied into this repo** (FastAPI package `backend/qc_hub/`, which also holds its tests, data, VSWarehouse Node service and React source `ui/`; the built screens are in `frontend/qc-hub/`) and mounted in-process at `/qc` behind the session gate, like the Coverage Checker. No second server, no login of its own: opening a card calls `qc_hub.tracker_signin.sign_in()` with the person's tracker role, which starts the Hub's internal session in the right lab (NGS = Anderson, CMC = Ranipet) | `frontend/qc-hub/` |
 | Clinical History Tracker | `/clinical-history/` | gated static page, no server API of its own | `frontend/clinical-history.html` |
 | CMC Sample Tracking | `/cmc-sample-tracking/` | own FastAPI router, `backend/cmc_sample_tracking_api.py` / `backend/cmc_sample_tracking.py` (Google Sheets read, SMTP mail, daily TAT-alert cron) | `frontend/cmc-sample-tracking.html` |
+| Metagenomics Sample Tracker | `/metagenomics/` | own FastAPI router, `backend/metagenomics_api.py`; reads the lab's Google Sheets (read-only) with `backend/metagenomics_sheets.py` | `frontend/metagenomics/` |
 | Coverage Checker (section: `anderson`) | `/anderson-coverage/` | separate Flask/WSGI app in `anderson-coverage/`, mounted in-process behind the session gate | (its own app) |
 
 ### How a tracker is wired into `backend.py`
@@ -178,6 +179,14 @@ already signed in. Admins manage per-user roles at `/admin/`.
   (override with `EXOME_TEAMS_PATH`; mount it on a volume under Docker so it
   survives redeploys). Until a roster is saved, the built-in `DEFAULT_TEAMS`
   in `frontend/exome-tracker/index.html` is used.
+- **Metagenomics Sample Tracker**: the Google Sheet view of the standalone
+  `Metagenomics-sample-tracker` repo (its README explains each page), behind
+  this app's login. Samples are entered in the sheets; the tracker only shows
+  them and re-reads them every minute. It needs `backend/metagenomics_sheets.json`
+  on each server: copy `metagenomics_sheets.example.json` and put in the three
+  sheet links (or point `METAGENOMICS_SHEETS_PATH` at the file). The links open
+  patient data, so that file is git-ignored. That repo's manual entry mode was
+  not brought over.
 - **CMC Sample Tracking**: ported from the standalone
   `cmc_sampletracker_database` repo (Node/Express + Google Sheets API +
   SMTP + a daily TAT-alert cron job) into `backend/cmc_sample_tracking.py`

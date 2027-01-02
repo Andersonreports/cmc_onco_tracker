@@ -1,0 +1,14 @@
+{
+  "url": "https://docs.google.com/spreadsheets/d/YOUR-RAW-DATA-SHEET-ID/edit",
+  "register_url": "https://docs.google.com/spreadsheets/d/YOUR_REGISTER_SHEET_ID/edit",
+  "report_url": "https://docs.google.com/spreadsheets/d/YOUR-REPORT-SHEET-ID/edit",
+  "swap_day_month": true,
+  "categories": {
+    "WGS": "WGS",
+    "WHOLE GENOME SEQUENCING": "WGS",
+    "16S": "16S",
+    "WHOLE GENOME METAGENOM": "Shotgun",
+    "SHOTGUN": "Shotgun",
+    "SHORT GUN": "Shotgun"
+  }
+}
