@@ -1011,6 +1011,21 @@
     .an-chart-card:first-child { border-left-color: #6366f1; }
     .an-chart-card:nth-child(2) { border-left-color: #8b5cf6; }
     .an-chart-card:nth-child(3) { border-left-color: #06b6d4; }
+    .an-chart-card:nth-child(4) { border-left-color: #0d9488; }
+    .an-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: #eef1f6; }
+    .an-seg button { border: none; background: transparent; cursor: pointer; padding: 5px 11px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600; color: #475569; white-space: nowrap; }
+    .an-seg button[aria-pressed="true"] { background: #fff; color: var(--pri); box-shadow: 0 1px 3px rgba(15,23,42,.15); }
+    .an-clin { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 32px 64px; padding: 12px 16px; }
+    .an-clin-pie { position: relative; width: 300px; height: 300px; flex-shrink: 0; }
+    .an-clin-none { width: 100%; height: 100%; border-radius: 50%; background: #eef1f6; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px; font-size: 13px; color: #64748b; }
+    .an-clin-cards { display: flex; flex-direction: column; gap: 12px; width: 300px; max-width: 100%; }
+    .an-clin-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 1px solid var(--pb); border-radius: 12px; background: #fff; font: inherit; color: #1e293b; text-align: left; cursor: pointer; transition: var(--tr); }
+    .an-clin-card:hover { background: #f8fafc; border-color: #cbd5e1; }
+    .an-clin-card .nm { flex: 1; font-size: 14px; font-weight: 700; }
+    .an-clin-card .sh { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: #64748b; }
+    .an-clin-card .ct { font-size: 26px; font-weight: 800; }
+    .an-note { font-size: 11.5px; color: var(--muted); margin-top: 10px; }
+    @media(max-width:900px){ #an-card-3 .an-chart-header { flex-direction: column; } #an-card-3 .an-chart-actions { flex-wrap: wrap; } }
     .an-chart-card:hover {
       transform: translateY(-2px);
       box-shadow: 0 10px 40px rgba(79,70,229,.14), 0 2px 8px rgba(0,0,0,.06);
@@ -2181,6 +2196,62 @@
             </div>
           </div>
           <div id="an-legend-0" class="an-custom-legend"></div>
+        </div>
+
+        <div class="an-chart-card" id="an-card-3">
+          <div class="an-chart-header">
+            <div class="an-chart-info">
+              <span class="an-chart-title">Released Samples by Clinical Reviewer</span>
+              <span class="an-chart-sub" id="an-sub-3">Month-wise released sample count per clinical reviewer</span>
+            </div>
+            <div class="an-chart-actions">
+              <div class="an-seg" id="an-f3-view" role="group" aria-label="Group counts by">
+                <button type="button" data-view="week" aria-pressed="false" onclick="anSetClinicalView('week')">Week-wise</button>
+                <button type="button" data-view="month" aria-pressed="true" onclick="anSetClinicalView('month')">Month-wise</button>
+                <button type="button" data-view="year" aria-pressed="false" onclick="anSetClinicalView('year')">Year-wise</button>
+              </div>
+              <button class="btn btn-sm btn-out an-filter-btn" onclick="anToggleFilter(3)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="11" y1="18" x2="13" y2="18"/></svg> Filters
+              </button>
+              <button class="btn btn-sm btn-pri" onclick="downloadClinicalReviewerExcel()" title="Download the samples counted in this chart, with every column of the Released tab">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download Excel
+              </button>
+              <div id="an-total-3" class="an-total-box">Total: 0</div>
+            </div>
+          </div>
+          <div class="an-chart-content">
+            <div id="an-chart-body-3" class="an-chart-body" style="height:auto;min-height:300px;overflow:visible;flex:1"></div>
+            <div id="an-fp-3" class="an-fp" style="display:none">
+              <div class="an-fp-head">
+                <span class="an-section-title" style="border:none;padding:0;margin:0">Chart Filters</span>
+                <button class="an-fp-close" onclick="anToggleFilter(3)">✕</button>
+              </div>
+              <div class="an-filter-row">
+                <div class="an-filter-group">
+                  <label class="an-filter-label" for="an-f3-year">Year</label>
+                  <select id="an-f3-year" class="sel" onchange="anDrawChart3()"></select>
+                </div>
+                <div class="an-filter-group" id="an-f3-month-group">
+                  <label class="an-filter-label" for="an-f3-month">Month</label>
+                  <select id="an-f3-month" class="sel" onchange="anDrawChart3()">
+                    <option value="All">All</option>
+                    <option>Jan</option><option>Feb</option><option>Mar</option><option>Apr</option>
+                    <option>May</option><option>Jun</option><option>Jul</option><option>Aug</option>
+                    <option>Sep</option><option>Oct</option><option>Nov</option><option>Dec</option>
+                  </select>
+                </div>
+              </div>
+              <div class="an-filter-group" id="an-f3-week-group" style="display:none">
+                <label class="an-filter-label" for="an-f3-week">Week (Mon–Sun)</label>
+                <select id="an-f3-week" class="sel" onchange="anDrawChart3()"></select>
+              </div>
+              <div class="an-filter-group">
+                <label class="an-filter-label" for="an-f3-reviewer">Clinical Reviewer</label>
+                <select id="an-f3-reviewer" class="sel" onchange="anDrawChart3()"></select>
+              </div>
+            </div>
+          </div>
+          <div id="an-note-3" class="an-note"></div>
         </div>
 
         <div class="an-chart-card">
@@ -6810,6 +6881,7 @@ function filterPriority(month) {
 let anChart0 = null;
 let anChart1 = null;
 let anChart2 = null;
+let anChart3 = null;
 
 const MONTH_LABELS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -7026,6 +7098,7 @@ function anToggleFilter(n) {
     setTimeout(() => {
       if (n === 1) anDrawChart1();
       else if (n === 2) anDrawChart2();
+      else if (n === 3) anDrawChart3();
     }, 50);
   }
 }
@@ -7034,6 +7107,7 @@ function anDrawAll() {
   anDrawChart0();
   anDrawChart1();
   anDrawChart2();
+  anDrawChart3();
 }
 
 function anDrawChart1() {
@@ -7094,6 +7168,195 @@ function anDrawChart2() {
   });
 
   renderBarChart(clientMap);
+}
+
+// ---- Released samples by clinical reviewer ----
+// The field is free text on uploaded sheets, so "Dr.Sarath", "DR SARATH" and "Sarath" are one person,
+// and "Dr.Sarath / Dr.Robert" counts for both. Dates and placeholder marks are not names.
+function clinicalReviewerNames(value) {
+  const key = s => s.toLowerCase().replace(/\bdr\b/g, '').replace(/[^a-z]/g, '');
+  const names = new Set();
+  String(value || '').split(/[\/,&+;]|\band\b/i).forEach(part => {
+    const k = key(part);
+    if (k.length < 2 || isBlankMark(part) || /\d/.test(part)) return;
+    names.add(CLINICAL_REVIEWERS.find(n => k.includes(key(n))) ||
+              'Dr.' + k.charAt(0).toUpperCase() + k.slice(1));
+  });
+  return [...names];
+}
+
+// Each reviewer keeps one colour whatever the filters show.
+const CLINICAL_COLORS = ['#4f46e5', '#c2410c', '#0d9488', '#be185d'];
+let _clinicalView = 'month';
+
+function anSetClinicalView(view) {
+  _clinicalView = view;
+  document.querySelectorAll('#an-f3-view button').forEach(b =>
+    b.setAttribute('aria-pressed', String(b.dataset.view === view)));
+  document.getElementById('an-f3-month-group').style.display = view === 'year' ? 'none' : '';
+  document.getElementById('an-f3-week-group').style.display = view === 'week' ? '' : 'none';
+  anDrawChart3();
+}
+
+function _weekStart(d) {   // the Monday of d's week
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7);
+}
+
+function _setOptions(sel, options, fallback) {   // options: [value, label]; keeps the choice when still offered
+  const cur = sel.value;
+  sel.innerHTML = options.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  sel.value = options.some(([v]) => String(v) === cur) ? cur : String(fallback);
+}
+
+// The one source for the pie, the sample lists and the Excel, so they always agree.
+// Opens on the current month (or week, or year); any other period can be picked in the filters.
+function _chart3Data() {
+  const view = _clinicalView;
+  const now = new Date();
+  const dated = [];
+  rows.forEach(r => {
+    if (getStatus(r) !== 'Released') return;
+    const d = _relOrTat(r);
+    if (d) dated.push({ r, d, names: clinicalReviewerNames(r.final) });
+  });
+  const others = [...new Set(dated.flatMap(x => x.names))].filter(n => !CLINICAL_REVIEWERS.includes(n)).sort();
+  const reviewers = [...CLINICAL_REVIEWERS, ...others];
+  const years = [...new Set([now.getFullYear(), ...dated.map(x => x.d.getFullYear())])].sort((a, b) => b - a);
+
+  const el = id => document.getElementById('an-f3-' + id);
+  _setOptions(el('year'), [['All', 'All'], ...years.map(y => [y, y])], now.getFullYear());
+  _setOptions(el('reviewer'), [['All', 'All'], ...reviewers.map(n => [n, n])], 'All');
+  if (!el('month').dataset.ready) {
+    el('month').dataset.ready = '1';
+    el('month').value = MONTH_LABELS[now.getMonth()];
+  }
+
+  const year = el('year').value;
+  const month = view === 'year' ? 'All' : el('month').value;
+  const reviewer = el('reviewer').value;
+  const inPeriod = d => (year === 'All' || String(d.getFullYear()) === year) &&
+                        (month === 'All' || MONTH_LABELS[d.getMonth()] === month);
+  let period = dated.filter(x => inPeriod(x.d));
+  let periodLabel = [month === 'All' ? '' : month, year === 'All' ? '' : year].filter(Boolean).join(' ') || 'All time';
+
+  if (view === 'week') {
+    const dm = d => `${String(d.getDate()).padStart(2, '0')} ${MONTH_LABELS[d.getMonth()]}`;
+    // A week cut by the chosen year or month is labelled with only the days that are counted.
+    const weekLabel = s => {
+      const days = [...Array(7)].map((_, i) => new Date(s.getFullYear(), s.getMonth(), s.getDate() + i)).filter(inPeriod);
+      const from = days[0], to = days[days.length - 1];
+      return `${dm(from)}${days.length > 1 ? ' – ' + dm(to) : ''} ${to.getFullYear()}`;
+    };
+    const starts = new Set(period.map(x => _weekStart(x.d).getTime()));
+    const thisWeek = _weekStart(now).getTime();
+    if (inPeriod(now)) starts.add(thisWeek);
+    const weeks = [...starts].sort((a, b) => b - a).map(t => [t, weekLabel(new Date(t))]);
+    _setOptions(el('week'), [['All', 'All weeks'], ...weeks], inPeriod(now) ? thisWeek : 'All');
+    const week = el('week').value;
+    if (week !== 'All') {
+      period = period.filter(x => String(_weekStart(x.d).getTime()) === week);
+      periodLabel = weeks.find(([t]) => String(t) === week)[1];
+    }
+  }
+
+  const list = period.filter(x => reviewer === 'All' ? x.names.length : x.names.includes(reviewer))
+    .sort((a, b) => b.d - a.d);
+  const rings = reviewers.map((name, i) => ({
+    name, color: CLINICAL_COLORS[i] || '#64748b',
+    samples: list.filter(x => x.names.includes(name)).map(x => x.r),
+  })).filter(g => reviewer === 'All' ? (CLINICAL_REVIEWERS.includes(g.name) || g.samples.length) : g.name === reviewer);
+  return {
+    view, list: list.map(x => x.r), rings, reviewer, periodLabel,
+    unnamed: period.filter(x => !x.names.length).length,
+  };
+}
+
+function anDrawChart3() {
+  const body = document.getElementById('an-chart-body-3');
+  if (!body) return;
+  const { view, list, rings, periodLabel, unnamed } = _chart3Data();
+  const viewName = { week: 'Week-wise', month: 'Month-wise', year: 'Year-wise' }[view];
+
+  document.getElementById('an-total-3').textContent = `Total: ${list.length}`;
+  document.getElementById('an-sub-3').textContent =
+    `${viewName} released sample count per clinical reviewer · ${periodLabel}`;
+  document.getElementById('an-note-3').textContent = unnamed
+    ? `${unnamed} released sample${unnamed !== 1 ? 's' : ''} in this period ${unnamed !== 1 ? 'have' : 'has'} no clinical reviewer entered and ${unnamed !== 1 ? 'are' : 'is'} not counted.` : '';
+
+  // Slices are shares of all reviewer counts, so they add up to 100% even when a sample names both doctors.
+  const sum = rings.reduce((n, g) => n + g.samples.length, 0);
+  const share = n => sum ? Math.round(n / sum * 100) : 0;
+  if (anChart3) { anChart3.destroy(); anChart3 = null; }
+  body.innerHTML = `
+    <div class="an-clin">
+      <div class="an-clin-pie">${sum ? '<canvas id="an-chart-3" role="img"></canvas>'
+        : '<div class="an-clin-none">No samples with a clinical reviewer in this period</div>'}</div>
+      <div class="an-clin-cards">
+        ${rings.map(g => `
+        <button type="button" class="an-clin-card" data-name="${esc(g.name)}" title="Show ${esc(g.name)}'s released samples"
+                onclick="openClinicalReviewerModal(this.dataset.name)">
+          <span class="an-leg-dot" style="background:${g.color}"></span>
+          <span class="nm">${esc(g.name)}<span class="sh">${share(g.samples.length)}% · sample${g.samples.length !== 1 ? 's' : ''} released</span></span>
+          <span class="ct">${g.samples.length}</span>
+        </button>`).join('')}
+      </div>
+    </div>`;
+  if (!sum) return;
+
+  const slices = rings.filter(g => g.samples.length);
+  const canvas = document.getElementById('an-chart-3');
+  canvas.setAttribute('aria-label', `Released samples by clinical reviewer, ${periodLabel}: ` +
+    rings.map(g => `${g.name} ${g.samples.length}`).join(', '));
+  anChart3 = new Chart(canvas, {
+    type: 'pie',
+    data: {
+      labels: slices.map(g => g.name),
+      datasets: [{ data: slices.map(g => g.samples.length), backgroundColor: slices.map(g => g.color),
+                   borderColor: '#fff', borderWidth: slices.length > 1 ? 2 : 0, hoverOffset: 8 }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 500 },
+      layout: { padding: 10 },
+      onClick: (e, hit) => { if (hit.length) openClinicalReviewerModal(slices[hit[0].index].name); },
+      onHover: (e, hit) => { canvas.style.cursor = hit.length ? 'pointer' : ''; },
+      plugins: {
+        legend: { display: false },
+        tooltip: { padding: 10, callbacks: { label: c => ` ${c.parsed} sample${c.parsed !== 1 ? 's' : ''} (${share(c.parsed)}%)` } },
+        datalabels: { color: '#fff', textAlign: 'center', font: { weight: 'bold', size: 15 },
+                      formatter: v => share(v) >= 6 ? `${v}\n${share(v)}%` : '' },
+      },
+    },
+  });
+}
+
+function openClinicalReviewerModal(name) {
+  const { rings, periodLabel } = _chart3Data();
+  const samples = rings.find(g => g.name === name)?.samples || [];
+  document.getElementById('qmodal').classList.remove('qmodal-compact');
+  document.getElementById('qmodal-title').textContent = `${name} — Released Samples`;
+  document.getElementById('qmodal-count').textContent = ` · ${samples.length} samples · ${periodLabel}`;
+  document.getElementById('qmodal-body').innerHTML = `
+    <div class="modal-filters-wrap"><div style="padding:12px 22px 0">
+      <button class="btn btn-sm btn-pri" data-name="${esc(name)}" onclick="downloadClinicalReviewerExcel(this.dataset.name)">Download Excel</button>
+    </div></div>
+    <div class="modal-table-wrap">${buildModalTable(samples, TABLE_CFG.released.cols.map(c => c === 'analyst_txt' ? 'analyst' : c))}</div>`;
+  document.getElementById('qmodal-backdrop').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+// Everything the chart counts, or one reviewer's samples when a name is given.
+function downloadClinicalReviewerExcel(name) {
+  try {
+    const { list, rings, reviewer, periodLabel } = _chart3Data();
+    const data = name ? (rings.find(g => g.name === name)?.samples || []) : list;
+    const suffix = buildFilenameSuffix([name || (reviewer === 'All' ? '' : reviewer), periodLabel]);
+    exportTableToExcel(data, TABLE_CFG.released.cols, `Clinical_Reviewer${suffix}`);
+  } catch(e) {
+    toast('Download failed: ' + e.message, 'err');
+    console.error('[downloadClinicalReviewerExcel]', e);
+  }
 }
 
 function _relOrTat(r) {
