@@ -5249,7 +5249,7 @@ function populateDateFilters(monthId, yearId, data) {
   if (!mSel || !ySel) return;
   const curM = mSel.value, curY = ySel.value;
   const months = [...new Set(data.map(r=>{ const d=parseDate(r.report_release_date); return d?d.getMonth()+1:null; }).filter(Boolean))].sort((a,b)=>a-b);
-  const years  = [...new Set(data.map(r=>{ const d=parseDate(r.report_release_date); return d?d.getFullYear():null; }).filter(Boolean))].filter(y=>y<=2026).sort((a,b)=>b-a);
+  const years  = [...new Set(data.map(r=>{ const d=parseDate(r.report_release_date); return d?d.getFullYear():null; }).filter(Boolean))].filter(y=>y<=new Date().getFullYear()).sort((a,b)=>b-a);
   mSel.innerHTML = '<option value="">All Months</option>' + months.map(m=>`<option value="${m}">${MONTHS[m-1]}</option>`).join('');
   ySel.innerHTML = '<option value="">All Years</option>'  + years.map(y=>`<option value="${y}">${y}</option>`).join('');
   if (months.map(String).includes(curM)) mSel.value=curM;
