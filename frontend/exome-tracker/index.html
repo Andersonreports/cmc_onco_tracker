@@ -1015,15 +1015,15 @@
     .an-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: #eef1f6; }
     .an-seg button { border: none; background: transparent; cursor: pointer; padding: 5px 11px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600; color: #475569; white-space: nowrap; }
     .an-seg button[aria-pressed="true"] { background: #fff; color: var(--pri); box-shadow: 0 1px 3px rgba(15,23,42,.15); }
-    .an-clin { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 32px 64px; padding: 12px 16px; }
-    .an-clin-pie { position: relative; width: 300px; height: 300px; flex-shrink: 0; }
-    .an-clin-none { width: 100%; height: 100%; border-radius: 50%; background: #eef1f6; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px; font-size: 13px; color: #64748b; }
-    .an-clin-cards { display: flex; flex-direction: column; gap: 12px; width: 300px; max-width: 100%; }
-    .an-clin-card { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 1px solid var(--pb); border-radius: 12px; background: #fff; font: inherit; color: #1e293b; text-align: left; cursor: pointer; transition: var(--tr); }
-    .an-clin-card:hover { background: #f8fafc; border-color: #cbd5e1; }
-    .an-clin-card .nm { flex: 1; font-size: 14px; font-weight: 700; }
-    .an-clin-card .sh { display: block; margin-top: 2px; font-size: 12px; font-weight: 500; color: #64748b; }
-    .an-clin-card .ct { font-size: 26px; font-weight: 800; }
+    .an-clin { display: flex; flex-direction: column; justify-content: center; gap: 12px; min-height: 240px; max-width: 1100px; margin: 0 auto; }
+    .an-clin-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; width: 100%; padding: 0 12px; border: 0; border-radius: 10px; background: none; font: inherit; color: #1e293b; text-align: left; cursor: pointer; transition: var(--tr); }
+    .an-clin-row:hover { background: #f8fafc; }
+    .an-clin-row .nm { font-size: 14px; font-weight: 700; overflow-wrap: anywhere; padding-right: 12px; }
+    .an-clin-row .plot { display: flex; align-items: center; gap: 12px; padding: 18px 110px 18px 0; border-left: 1px solid #cbd5e1; }
+    .an-clin-row .bar { height: 36px; flex-shrink: 0; border-radius: 0 4px 4px 0; transition: width .4s; }
+    .an-clin-row .ct { font-size: 22px; font-weight: 800; white-space: nowrap; }
+    .an-clin-row .sh { margin-left: 8px; font-size: 13px; font-weight: 500; color: #64748b; }
+    .an-clin-none { text-align: center; font-size: 13px; color: #64748b; }
     .an-note { font-size: 11.5px; color: var(--muted); margin-top: 10px; }
     @media(max-width:900px){ #an-card-3 .an-chart-header { flex-direction: column; } #an-card-3 .an-chart-actions { flex-wrap: wrap; } }
     .an-chart-card:hover {
@@ -2220,7 +2220,7 @@
             </div>
           </div>
           <div class="an-chart-content">
-            <div id="an-chart-body-3" class="an-chart-body" style="height:auto;min-height:300px;overflow:visible;flex:1"></div>
+            <div id="an-chart-body-3" class="an-chart-body" style="height:auto;min-height:240px;overflow:visible;flex:1"></div>
             <div id="an-fp-3" class="an-fp" style="display:none">
               <div class="an-fp-head">
                 <span class="an-section-title" style="border:none;padding:0;margin:0">Chart Filters</span>
@@ -6881,7 +6881,6 @@ function filterPriority(month) {
 let anChart0 = null;
 let anChart1 = null;
 let anChart2 = null;
-let anChart3 = null;
 
 const MONTH_LABELS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -7208,7 +7207,7 @@ function _setOptions(sel, options, fallback) {   // options: [value, label]; kee
   sel.value = options.some(([v]) => String(v) === cur) ? cur : String(fallback);
 }
 
-// The one source for the pie, the sample lists and the Excel, so they always agree.
+// The one source for the bars, the sample lists and the Excel, so they always agree.
 // Opens on the current month (or week, or year); any other period can be picked in the filters.
 function _chart3Data() {
   const view = _clinicalView;
@@ -7283,52 +7282,24 @@ function anDrawChart3() {
   document.getElementById('an-note-3').textContent = unnamed
     ? `${unnamed} released sample${unnamed !== 1 ? 's' : ''} in this period ${unnamed !== 1 ? 'have' : 'has'} no clinical reviewer entered and ${unnamed !== 1 ? 'are' : 'is'} not counted.` : '';
 
-  // Slices are shares of all reviewer counts, so they add up to 100% even when a sample names both doctors.
+  // Shares are of all reviewer counts, so they add up to 100% even when a sample names both doctors.
   const sum = rings.reduce((n, g) => n + g.samples.length, 0);
-  const share = n => sum ? Math.round(n / sum * 100) : 0;
-  if (anChart3) { anChart3.destroy(); anChart3 = null; }
+  const max = Math.max(...rings.map(g => g.samples.length));
   body.innerHTML = `
     <div class="an-clin">
-      <div class="an-clin-pie">${sum ? '<canvas id="an-chart-3" role="img"></canvas>'
-        : '<div class="an-clin-none">No samples with a clinical reviewer in this period</div>'}</div>
-      <div class="an-clin-cards">
-        ${rings.map(g => `
-        <button type="button" class="an-clin-card" data-name="${esc(g.name)}" title="Show ${esc(g.name)}'s released samples"
-                onclick="openClinicalReviewerModal(this.dataset.name)">
-          <span class="an-leg-dot" style="background:${g.color}"></span>
-          <span class="nm">${esc(g.name)}<span class="sh">${share(g.samples.length)}% · sample${g.samples.length !== 1 ? 's' : ''} released</span></span>
-          <span class="ct">${g.samples.length}</span>
-        </button>`).join('')}
-      </div>
+      ${sum ? '' : '<div class="an-clin-none">No samples with a clinical reviewer in this period</div>'}
+      ${rings.map(g => {
+        const n = g.samples.length;
+        return `
+      <button type="button" class="an-clin-row" data-name="${esc(g.name)}" title="Show ${esc(g.name)}'s released samples"
+              onclick="openClinicalReviewerModal(this.dataset.name)">
+        <span class="nm">${esc(g.name)}</span>
+        <span class="plot">
+          <span class="bar" style="width:${max ? n / max * 100 : 0}%;background:${g.color}"></span>
+          <span class="ct">${n}<span class="sh">${sum ? Math.round(n / sum * 100) : 0}%</span></span>
+        </span>
+      </button>`; }).join('')}
     </div>`;
-  if (!sum) return;
-
-  const slices = rings.filter(g => g.samples.length);
-  const canvas = document.getElementById('an-chart-3');
-  canvas.setAttribute('aria-label', `Released samples by clinical reviewer, ${periodLabel}: ` +
-    rings.map(g => `${g.name} ${g.samples.length}`).join(', '));
-  anChart3 = new Chart(canvas, {
-    type: 'pie',
-    data: {
-      labels: slices.map(g => g.name),
-      datasets: [{ data: slices.map(g => g.samples.length), backgroundColor: slices.map(g => g.color),
-                   borderColor: '#fff', borderWidth: slices.length > 1 ? 2 : 0, hoverOffset: 8 }],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: { duration: 500 },
-      layout: { padding: 10 },
-      onClick: (e, hit) => { if (hit.length) openClinicalReviewerModal(slices[hit[0].index].name); },
-      onHover: (e, hit) => { canvas.style.cursor = hit.length ? 'pointer' : ''; },
-      plugins: {
-        legend: { display: false },
-        tooltip: { padding: 10, callbacks: { label: c => ` ${c.parsed} sample${c.parsed !== 1 ? 's' : ''} (${share(c.parsed)}%)` } },
-        datalabels: { color: '#fff', textAlign: 'center', font: { weight: 'bold', size: 15 },
-                      formatter: v => share(v) >= 6 ? `${v}\n${share(v)}%` : '' },
-      },
-    },
-  });
 }
 
 function openClinicalReviewerModal(name) {
